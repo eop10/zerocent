@@ -14,6 +14,7 @@ import csv
 import math
 import os
 import random
+import sys
 import wave
 
 FS = 48000
@@ -39,6 +40,8 @@ def write_wav(name, samples, kind, f0=0.0, snr="", duration=None):
     os.makedirs(OUT, exist_ok=True)
     data = array.array("h", (max(-32768, min(32767, int(round(x * 32767.0))))
                              for x in samples))
+    if sys.byteorder != "little":
+        data.byteswap()
     with wave.open(os.path.join(OUT, name), "wb") as w:
         w.setnchannels(1)
         w.setsampwidth(2)

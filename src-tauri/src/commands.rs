@@ -51,10 +51,13 @@ pub async fn start_listening(
 /// Выполняется в `spawn_blocking`, чтобы не блокировать главный поток.
 #[tauri::command]
 pub async fn stop_listening(app: AppHandle) {
-    let _ = tauri::async_runtime::spawn_blocking(move || {
+    if let Err(e) = tauri::async_runtime::spawn_blocking(move || {
         app.state::<AppState>().stop();
     })
-    .await;
+    .await
+    {
+        log::warn!("stop_listening не удался: {e}");
+    }
 }
 
 /// Опорная частота A4, Гц (400–480): движок пересчитывает цели без скачка.

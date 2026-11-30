@@ -12,7 +12,8 @@ export async function loadCatalog(): Promise<void> {
   try {
     catalog.set(await getCatalog());
     catalogError.set(false);
-  } catch {
+  } catch (e) {
+    console.error('loadCatalog failed:', e);
     catalogError.set(true);
   }
 }

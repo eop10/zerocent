@@ -82,19 +82,19 @@ export async function playTone(hz: number, durationMs = 3000): Promise<void> {
     return;
   }
 
-  teardownAudio();
-
-  if (get(listening)) {
-    resumeMicOnStop = true;
-    await stopListening();
-  }
-
   const Ctx =
     typeof window !== 'undefined'
       ? window.AudioContext ||
         (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
       : undefined;
   if (!Ctx) return;
+
+  teardownAudio();
+
+  if (get(listening)) {
+    resumeMicOnStop = true;
+    await stopListening();
+  }
 
   const ctx = new Ctx();
   const osc = ctx.createOscillator();

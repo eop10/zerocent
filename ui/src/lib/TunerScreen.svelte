@@ -173,7 +173,9 @@
     void getPlatform().then((p) => {
       if (p === 'android') {
         void openAppSettings();
-      } else {
+      } else if (/Windows/i.test(navigator.userAgent)) {
+        void openUrl('ms-settings:privacy-microphone');
+      } else if (/Mac/i.test(navigator.userAgent)) {
         void openUrl('x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone');
       }
     });

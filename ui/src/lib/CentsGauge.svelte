@@ -85,8 +85,7 @@
 <svg
   class="gauge"
   viewBox="0 0 {W} {H}"
-  role="slider"
-  tabindex="0"
+  role="meter"
   aria-label={t(lang, 'aria_gauge')}
   aria-valuemin={-50}
   aria-valuemax={50}

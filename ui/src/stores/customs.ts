@@ -50,6 +50,7 @@ export function newPresetId(): string {
 }
 
 export function savePreset(tuning: Tuning): void {
+  const prev = get(customs);
   customs.update((list) => {
     const i = list.findIndex((x) => x.id === tuning.id);
     if (i >= 0) {
@@ -59,13 +60,20 @@ export function savePreset(tuning: Tuning): void {
     }
     return [...list, tuning];
   });
-  void ipcSave(tuningToDto(tuning)).catch(() => {});
+  void ipcSave(tuningToDto(tuning)).catch((e) => {
+    console.error('savePreset failed:', e);
+    customs.set(prev);
+  });
 }
 
 /** Удалить пользовательский строй; встроенные сюда не попадают (5.7). */
 export function deletePreset(id: string): void {
+  const prev = get(customs);
   customs.update((list) => list.filter((t) => t.id !== id));
-  void ipcDelete(id).catch(() => {});
+  void ipcDelete(id).catch((e) => {
+    console.error('deletePreset failed:', e);
+    customs.set(prev);
+  });
 }
 
 export interface ExportedPreset {

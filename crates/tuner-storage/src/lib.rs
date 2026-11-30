@@ -477,13 +477,15 @@ impl Store {
     }
 }
 
-/// Атомарная запись (§5.2): `settings.json.tmp` → `sync_all()` → `rename`.
+/// Атомарная запись (§5.2): `<name>.<pid>.<seq>.tmp` → `sync_all()` → `rename`.
 fn atomic_write_json<T: serde::Serialize>(path: &Path, value: &T) -> Result<(), StoreError> {
+    static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| "data.json".into());
-    let tmp = path.with_file_name(format!("{name}.tmp"));
+    let seq = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = path.with_file_name(format!("{name}.{}.{seq}.tmp", std::process::id()));
     let write = || -> std::io::Result<()> {
         let data = serde_json::to_string_pretty(value)
             .map_err(|e| std::io::Error::other(e.to_string()))?;
@@ -494,7 +496,11 @@ fn atomic_write_json<T: serde::Serialize>(path: &Path, value: &T) -> Result<(), 
         fs::rename(&tmp, path)?;
         Ok(())
     };
-    write().map_err(|e| StoreError::Write {
+    let res = write();
+    if res.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    res.map_err(|e| StoreError::Write {
         path: path.display().to_string(),
         message: e.to_string(),
     })

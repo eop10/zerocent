@@ -48,9 +48,14 @@ for f in .github/issues/*.md; do
     esac
 
     num="${base%%-*}"
+    if [[ ! "$num" =~ ^[0-9]+$ ]]; then
+        continue
+    fi
     num=$((10#$num))
-    title="$(head -n 1 "$f" | sed 's/^# //')"
-    [ -z "$title" ] && continue
+    title="$(head -n 1 "$f" | sed 's/^#* *//')"
+    if [ -z "$title" ]; then
+        continue
+    fi
 
     if gh issue list --repo "$REPO" --state all --search "\"$title\" in:title" \
         --json title --jq '.[].title' | grep -Fxq "$title"; then

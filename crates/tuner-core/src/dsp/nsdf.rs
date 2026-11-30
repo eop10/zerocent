@@ -6,6 +6,9 @@
 
 /// Префиксные суммы квадратов: `out[k] = Σ_{j<k} x_j²`, длина `frame.len() + 1`.
 pub fn energy_prefix(frame: &[f32], out: &mut [f64]) {
+    if out.len() <= frame.len() {
+        return;
+    }
     out[0] = 0.0;
     for (j, &x) in frame.iter().enumerate() {
         out[j + 1] = out[j] + f64::from(x) * f64::from(x);
@@ -17,6 +20,9 @@ pub fn energy_prefix(frame: &[f32], out: &mut [f64]) {
 /// Буферы передаются снаружи: функция не аллоцирует.
 pub fn nsdf(frame: &[f32], prefix: &[f64], tau_min: usize, tau_max: usize, out: &mut [f32]) {
     let n = frame.len();
+    if n == 0 || prefix.len() <= n || tau_max >= n || tau_max >= out.len() || tau_min > tau_max {
+        return;
+    }
     let total = prefix[n];
     for tau in tau_min..=tau_max {
         let m = n - tau;

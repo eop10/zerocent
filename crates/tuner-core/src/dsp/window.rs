@@ -23,8 +23,12 @@ pub fn tau_min(fs: u32) -> usize {
 /// из таблицы: запас 0,94 покрывает расстройку струны вниз. Значения 686/780/1600
 /// из 4.2.3 — иллюстрация для 48 кГц, не хардкод.
 pub fn tau_max(fs: u32, f_min_hz: f32, window: usize) -> usize {
+    let cap = window / 2;
+    if cap == 0 || !f_min_hz.is_finite() || f_min_hz <= 0.0 {
+        return cap;
+    }
     let t = (fs as f32 / (0.94 * f_min_hz)) as usize;
-    t.min(window / 2).max(tau_min(fs) + 1)
+    t.max(tau_min(fs) + 1).min(cap)
 }
 
 #[cfg(test)]

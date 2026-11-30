@@ -28,14 +28,21 @@
   onMount(() => {
     // Нативное «Настройки…» ⌘, открывает лист (6.7); в браузере тихо игнорируется.
     void onMenuSettings(() => openOverlay('settings')).catch(() => {});
+    let destroyed = false;
     // Порядок старта (part 2): каталог → настройки → пресеты → движок → звук.
     void (async () => {
-      await loadCatalog();
-      if (get(catalogError)) return; // без каталога не слушаем (как раньше)
-      await loadSettings();
-      await loadPresets();
-      await applySettingsToEngine();
-      void startListening();
+      try {
+        await loadCatalog();
+        if (destroyed || get(catalogError)) return; // без каталога не слушаем (как раньше)
+        await loadSettings();
+        await loadPresets();
+        await applySettingsToEngine();
+        if (!destroyed) {
+          void startListening();
+        }
+      } catch (e) {
+        console.error('startup failed:', e);
+      }
     })();
     const mq = window.matchMedia('(prefers-color-scheme: light)');
     const apply = () => {
@@ -70,8 +77,10 @@
     document.addEventListener('visibilitychange', onVisibilityChange);
 
     return () => {
+      destroyed = true;
       mq.removeEventListener('change', apply);
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      void stopListening();
     };
   });
 

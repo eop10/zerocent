@@ -61,13 +61,13 @@ struct Owner {
 }
 
 impl Owner {
-    fn spawn(overruns: Arc<AtomicU32>, stream_failed: Arc<AtomicBool>) -> Self {
+    fn spawn(overruns: Arc<AtomicU32>, stream_failed: Arc<AtomicBool>) -> Result<Self, AudioError> {
         let (tx, rx) = mpsc::channel();
         let thread = std::thread::Builder::new()
             .name("unisono-cpal-owner".into())
             .spawn(move || owner_loop(rx, overruns, stream_failed))
-            .expect("не удалось создать поток-владелец");
-        Self { tx, thread }
+            .map_err(|e| AudioError::Stream(format!("не удалось создать поток-владелец: {e}")))?;
+        Ok(Self { tx, thread })
     }
 }
 
@@ -166,7 +166,7 @@ impl AudioSource for CpalSource {
         self.stop();
         self.overruns = Arc::new(AtomicU32::new(0));
         self.stream_failed = Arc::new(AtomicBool::new(false));
-        let owner = Owner::spawn(Arc::clone(&self.overruns), Arc::clone(&self.stream_failed));
+        let owner = Owner::spawn(Arc::clone(&self.overruns), Arc::clone(&self.stream_failed))?;
         let (tx_reply, rx_reply) = mpsc::channel();
         owner
             .tx

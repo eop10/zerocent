@@ -61,7 +61,7 @@
   --muted: #8a8f94;
   --dim: #5c6268;
   --brass: #c8a15a;
-  --red: #c4553b;
+  --red: #df6a4f;
   --warn: #c98a3b;
   --btn-text: #141414;
   --mono: 'JetBrains Mono', ui-monospace, Menlo, monospace;
@@ -235,6 +235,7 @@ select {
 :root[data-big-type='1'] .note {
   font-size: 168px;
 }
+.big-type .note.empty,
 :root[data-big-type='1'] .note.empty {
   font-size: 68px;
 }
@@ -559,7 +560,12 @@ select {
   align-items: center;
   border: 1px solid var(--line);
   border-radius: 8px;
-  overflow: hidden;
+}
+.seg button:first-child {
+  border-radius: 7px 0 0 7px;
+}
+.seg button:last-child {
+  border-radius: 0 7px 7px 0;
 }
 .seg button {
   padding: 8px 12px;
@@ -755,7 +761,7 @@ select {
   position: fixed;
   right: 12px;
   top: 12px;
-  z-index: 60;
+  z-index: 30;
   width: 220px;
   background: var(--panel);
   border: 1px solid var(--line);
