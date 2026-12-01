@@ -147,10 +147,12 @@
     if (sheetOpen) return;
 
     // e.code — физическая клавиша: работает и в русской раскладке.
+    // 1..8 соответствуют струнам слева направо (от 1-й струны к нижней).
     if (/^Digit[1-8]$/.test(e.code)) {
       if (e.repeat || !tun) return; // хроматика без струн — игнор
-      const index = Number(e.code.slice(5)) - 1;
-      if (index >= tun.strings.length) return;
+      const pos = Number(e.code.slice(5)) - 1;
+      if (pos >= tun.strings.length) return;
+      const index = tun.strings.length - 1 - pos;
       e.preventDefault();
       const midi = tun.strings[index];
       const indices = tun.strings.map((m, j) => (m === midi ? j : -1)).filter((j) => j >= 0);

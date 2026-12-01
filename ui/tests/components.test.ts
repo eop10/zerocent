@@ -219,11 +219,11 @@ describe('hotkeys (6.7)', () => {
     render(TunerScreen);
     await tick();
     press('Digit1');
-    expect(ipc.selectString).toHaveBeenLastCalledWith(0);
+    expect(ipc.selectString).toHaveBeenLastCalledWith(5);
     press('Digit3');
-    expect(ipc.selectString).toHaveBeenLastCalledWith(2);
+    expect(ipc.selectString).toHaveBeenLastCalledWith(3);
     // Струна уже активна — то же нажатие возвращает автоопределение.
-    tuner.set({ ...get(tuner), stringIndices: [2] });
+    tuner.set({ ...get(tuner), stringIndices: [3] });
     press('Digit3');
     expect(ipc.selectString).toHaveBeenLastCalledWith(null);
     // За пределами строя (у гитары 6 струн) — игнор.
@@ -420,7 +420,7 @@ describe('manual string highlight in silence', () => {
     press('Digit1');
     await tick();
     expect(chips[0].classList.contains('on')).toBe(true);
-    expect(ipc.selectString).toHaveBeenLastCalledWith(0);
+    expect(ipc.selectString).toHaveBeenLastCalledWith(5);
 
     press('Digit1');
     await tick();
