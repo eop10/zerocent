@@ -16,6 +16,7 @@ const D = {
   cents: { ru: 'центов', en: 'cents' },
   hz: { ru: 'Гц', en: 'Hz' },
   listening: { ru: 'Слушаю…', en: 'Listening…' },
+  paused: { ru: 'Пауза', en: 'Paused' },
   below: { ru: 'Ниже', en: 'Flat' },
   above: { ru: 'Выше', en: 'Sharp' },
   even: { ru: 'Ровно', en: 'Even' },
@@ -133,6 +134,8 @@ const D = {
   intonation_saddle_fwd: { ru: 'Седло вперёд', en: 'Saddle forward' },
   intonation_ok: { ru: 'Мензура точна', en: 'Intonation ok' },
   intonation_reset: { ru: 'Сброс', en: 'Reset' },
+  aria_tone: { ru: 'Воспроизвести эталонный тон', en: 'Play reference tone' },
+  aria_intonation: { ru: 'Проверка мензуры на 12-м ладу', en: '12th-fret intonation check' },
 } as const;
 
 export type TKey = keyof typeof D;

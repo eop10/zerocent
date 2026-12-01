@@ -18,6 +18,7 @@
   import { getInputDevices, saveSettings, setInputDevice } from '../ipc/commands';
   import { get } from 'svelte/store';
   import { onMount } from 'svelte';
+  import { getVersion } from '@tauri-apps/api/app';
 
   const s = $derived($settings);
   const lang = $derived(s.language);
@@ -26,8 +27,14 @@
 
   let platform = $state<string>('desktop');
   let devices = $state<string[]>([]);
+  let appVersion = $state<string>('0.3.1');
 
   onMount(() => {
+    void getVersion()
+      .then((v) => {
+        appVersion = v;
+      })
+      .catch(() => {});
     void getPlatform().then((p) => {
       platform = p;
     });
@@ -200,7 +207,7 @@
 
   <div class="sheet-section">{t(lang, 'section_about')}</div>
   <p class="about">
-    ZeroCent · {t(lang, 'version')} 0.3.0 · {t(lang, 'unsigned')}<br />
+    ZeroCent · {t(lang, 'version')} {appVersion} · {t(lang, 'unsigned')}<br />
     {t(lang, 'licenses')} · {t(lang, 'privacy')}
   </p>
   <div class="actions" style="justify-content:flex-start">

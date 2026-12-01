@@ -167,8 +167,8 @@ export async function startListening(): Promise<void> {
           const tuning = get(currentTuning);
           if (locked.length > 0 && tuning) {
             const currentIdx = locked[locked.length - 1];
-            const nextIdx = currentIdx + 1;
-            if (nextIdx < tuning.strings.length) {
+            if (currentIdx > 0) {
+              const nextIdx = currentIdx - 1;
               void selectString([nextIdx], tuning.strings[nextIdx]);
             } else {
               void selectString([], 0);

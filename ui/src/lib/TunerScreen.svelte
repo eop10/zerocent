@@ -113,9 +113,11 @@
   const octave = $derived(st.noteMidi === null ? null : noteOctave(st.noteMidi));
 
   const statusKey = $derived(
-    st.kind === 'silent'
-      ? 'listening'
-      : st.kind === 'uncertain'
+    !$listening && st.kind === 'silent'
+      ? 'paused'
+      : st.kind === 'silent'
+        ? 'listening'
+        : st.kind === 'uncertain'
         ? 'play_one'
         : st.kind === 'intune'
           ? 'in_tune'
@@ -311,6 +313,7 @@
           class="listen"
           class:on={isTonePlaying}
           aria-pressed={isTonePlaying}
+          aria-label={t(lang, 'aria_tone')}
           onclick={() => void playTone(toneHz)}
         >{isTonePlaying ? t(lang, 'tone_stop') : t(lang, 'tone_play')}</button>
         {#if stringsVisible}
@@ -318,6 +321,7 @@
             class="listen"
             class:on={intonationOpen}
             aria-pressed={intonationOpen}
+            aria-label={t(lang, 'aria_intonation')}
             onclick={() => {
               intonationOpen = !intonationOpen;
               if (!intonationOpen) resetIntonation();

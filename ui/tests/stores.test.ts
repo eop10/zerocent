@@ -681,33 +681,8 @@ describe('settings and presets survive restart (5.2–5.6)', () => {
       await loadSettings();
       updateSetting('autoAdvance', true);
       await startListening();
-      selectString([0], 40);
-
-      activeChannel!.onmessage!({
-        kind: 'intune',
-        f0: 82.41,
-        cents: 0,
-        clarity: 0.99,
-        db: -15,
-        noteMidi: 40,
-        targetHz: 82.41,
-        stringIndices: [0],
-      });
-
-      expect(get(manualStrings)).toEqual([1]);
-      expect(ipc.selectString).toHaveBeenLastCalledWith(1);
-
       selectString([5], 64);
-      activeChannel!.onmessage!({
-        kind: 'tracking',
-        f0: 329.0,
-        cents: -3,
-        clarity: 0.95,
-        db: -15,
-        noteMidi: 64,
-        targetHz: 329.63,
-        stringIndices: [5],
-      });
+
       activeChannel!.onmessage!({
         kind: 'intune',
         f0: 329.63,
@@ -717,6 +692,31 @@ describe('settings and presets survive restart (5.2–5.6)', () => {
         noteMidi: 64,
         targetHz: 329.63,
         stringIndices: [5],
+      });
+
+      expect(get(manualStrings)).toEqual([4]);
+      expect(ipc.selectString).toHaveBeenLastCalledWith(4);
+
+      selectString([0], 40);
+      activeChannel!.onmessage!({
+        kind: 'tracking',
+        f0: 82.0,
+        cents: -8,
+        clarity: 0.95,
+        db: -15,
+        noteMidi: 40,
+        targetHz: 82.41,
+        stringIndices: [0],
+      });
+      activeChannel!.onmessage!({
+        kind: 'intune',
+        f0: 82.41,
+        cents: 0,
+        clarity: 0.99,
+        db: -15,
+        noteMidi: 40,
+        targetHz: 82.41,
+        stringIndices: [0],
       });
 
       expect(get(manualStrings)).toEqual([]);
