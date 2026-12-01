@@ -1,7 +1,7 @@
 {
   "name": "zerocent",
   "private": true,
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "ZeroCent — offline multi-instrument tuner (Tauri 2 + Rust + Svelte)",
   "scripts": {
     "tauri": "tauri"
