@@ -241,6 +241,7 @@ select {
 }
 :root[data-big-type='1'] .oct {
   font-size: 22px;
+  right: -24px;
 }
 :root[data-big-type='1'] .cents {
   font-size: 32px;
@@ -249,16 +250,23 @@ select {
 :root[data-big-type='1'] .freq .unit,
 :root[data-big-type='1'] .freq .target,
 :root[data-big-type='1'] .freq .sep,
-:root[data-big-type='1'] .status,
 :root[data-big-type='1'] .sheet-section {
   font-size: 13px;
+}
+:root[data-big-type='1'] .status {
+  font-size: 12px;
+  letter-spacing: 0.1em;
 }
 :root[data-big-type='1'] .freq .val {
   font-size: 20px;
 }
-:root[data-big-type='1'] .chip,
-:root[data-big-type='1'] .listen {
+:root[data-big-type='1'] .chip {
   font-size: 15px;
+}
+:root[data-big-type='1'] .listen {
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  padding: 8px 11px;
 }
 :root[data-big-type='1'] .str {
   font-size: 16px;
@@ -377,6 +385,8 @@ select {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
   padding: 14px 24px 20px;
 }
 /* Старт/стоп прослушивания (6.7: Space — то же самое). */
@@ -384,6 +394,7 @@ select {
   font: 500 9.5px/1 var(--mono);
   letter-spacing: 0.14em;
   text-transform: uppercase;
+  white-space: nowrap;
   color: var(--muted);
   border: 1px solid var(--line);
   border-radius: 7px;
@@ -400,6 +411,7 @@ select {
 }
 .level {
   display: flex;
+  flex-shrink: 0;
   gap: 3px;
 }
 .level i {
@@ -415,6 +427,7 @@ select {
   display: flex;
   align-items: center;
   gap: 7px;
+  white-space: nowrap;
   font: 500 9.5px/1 var(--mono);
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -423,6 +436,7 @@ select {
 .status .dot {
   width: 6px;
   height: 6px;
+  flex-shrink: 0;
   border-radius: 50%;
   background: var(--muted);
 }

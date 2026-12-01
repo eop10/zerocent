@@ -342,6 +342,7 @@
   .bottom-left {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 6px;
   }
   .intonation-bar {
