@@ -440,6 +440,7 @@ describe('strobe mode (1.1)', () => {
     const sheet = render(SettingsSheet);
     await tick();
     await tick();
+    await fireEvent.click(sheet.getByRole('tab', { name: /вид/i }));
     const sw = sheet.getByRole('switch', { name: /стробоскоп/i });
     expect(sw.getAttribute('aria-checked')).toBe('true');
     await fireEvent.click(sw);

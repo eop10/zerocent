@@ -136,6 +136,9 @@ const D = {
   intonation_reset: { ru: 'Сброс', en: 'Reset' },
   aria_tone: { ru: 'Воспроизвести эталонный тон', en: 'Play reference tone' },
   aria_intonation: { ru: 'Проверка мензуры на 12-м ладу', en: '12th-fret intonation check' },
+  tab_tuner: { ru: 'Тюнер', en: 'Tuner' },
+  tab_display: { ru: 'Вид', en: 'Display' },
+  tab_about: { ru: 'О программе', en: 'About' },
 } as const;
 
 export type TKey = keyof typeof D;
