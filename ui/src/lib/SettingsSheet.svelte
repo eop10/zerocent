@@ -200,7 +200,7 @@
 
   <div class="sheet-section">{t(lang, 'section_about')}</div>
   <p class="about">
-    ZeroCent · {t(lang, 'version')} 0.2.0 · {t(lang, 'unsigned')}<br />
+    ZeroCent · {t(lang, 'version')} 0.3.0 · {t(lang, 'unsigned')}<br />
     {t(lang, 'licenses')} · {t(lang, 'privacy')}
   </p>
   <div class="actions" style="justify-content:flex-start">

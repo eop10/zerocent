@@ -1,6 +1,6 @@
 # Prompt для GLM 5.3: правки после ревью 4A + этап 4B (storage, меню, DMG)
 
-Репозиторий: https://github.com/eop10/unisono
+Репозиторий: https://github.com/eop10/zerocent
 Локальная папка: `/Users/prisaznyj/Documents/Default Project/unisono`
 
 Состояние: локальный `main` содержит этапы 0–4A и **опережает `origin/main` на 4 коммита**

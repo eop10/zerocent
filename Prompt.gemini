@@ -4,7 +4,7 @@
 Открой папку проекта в Antigravity и работай в режиме агента: читай файлы, правь код
 и запускай команды сам. Не проси пользователя копировать код.
 
-- Репозиторий: https://github.com/eop10/unisono
+- Репозиторий: https://github.com/eop10/zerocent
 - Локальная папка: `/Users/prisaznyj/Documents/Default Project/unisono`
 - Последний запушенный коммит — `56d7b77`; поверх него локально лежит только этот файл
   (`Prompt.gemini`). История линейная, **не делай reset/rebase/force push**.

@@ -25,7 +25,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
             license: Some("Apache-2.0".into()),
             // «unsigned build» — не создаём ложного впечатления подписи (7.2.3).
             comments: Some("unsigned build · офлайн, без сбора данных".into()),
-            website: Some("https://github.com/eop10/unisono/blob/main/PRIVACY.md".into()),
+            website: Some("https://github.com/eop10/zerocent/blob/main/PRIVACY.md".into()),
             website_label: Some("PRIVACY.md".into()),
             ..Default::default()
         };

@@ -2,7 +2,7 @@
 name = "app"
 description = "Unisono — offline multi-instrument tuner (Tauri shell)"
 license = "Apache-2.0"
-repository = "https://github.com/eop10/unisono"
+repository = "https://github.com/eop10/zerocent"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
