@@ -43,9 +43,9 @@ for TARGET in aarch64-apple-darwin x86_64-apple-darwin; do
   npm run tauri build -- --target "$TARGET"
 
   BUNDLE="$ROOT/target/$TARGET/release/bundle"
-  APP="$BUNDLE/macos/Unisono.app"
+  APP="$BUNDLE/macos/ZeroCent.app"
   shopt -s nullglob
-  dmgs=( "$BUNDLE/dmg"/Unisono_*.dmg )
+  dmgs=( "$BUNDLE/dmg"/ZeroCent_*.dmg )
   if (( ${#dmgs[@]} != 1 )); then
     echo "ожидался один DMG для $TARGET, найдено: ${#dmgs[@]}" >&2
     exit 1

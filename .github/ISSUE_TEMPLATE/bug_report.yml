@@ -1,5 +1,5 @@
 name: Bug report / Сообщить об ошибке
-description: Сообщить о сбое или некорректном поведении Unisono
+description: Сообщить о сбое или некорректном поведении ZeroCent
 title: "[Bug]: "
 labels: ["bug"]
 body:

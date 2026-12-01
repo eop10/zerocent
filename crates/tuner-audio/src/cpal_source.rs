@@ -64,7 +64,7 @@ impl Owner {
     fn spawn(overruns: Arc<AtomicU32>, stream_failed: Arc<AtomicBool>) -> Result<Self, AudioError> {
         let (tx, rx) = mpsc::channel();
         let thread = std::thread::Builder::new()
-            .name("unisono-cpal-owner".into())
+            .name("zerocent-cpal-owner".into())
             .spawn(move || owner_loop(rx, overruns, stream_failed))
             .map_err(|e| AudioError::Stream(format!("не удалось создать поток-владелец: {e}")))?;
         Ok(Self { tx, thread })

@@ -85,7 +85,7 @@ UI и ядро общие: `tuner-core` не знает про платформ�
 ## 3.4. Структура репозитория
 
 ```text
-unisono/
+zerocent/
 ├── Cargo.toml                  # [workspace] members = ["crates/*", "src-tauri"]
 ├── rust-toolchain.toml         # фиксированная версия тулчейна
 ├── crates/

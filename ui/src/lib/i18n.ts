@@ -3,7 +3,7 @@
 import type { Language } from './types';
 
 const D = {
-  app_name: { ru: 'Unisono', en: 'Unisono' },
+  app_name: { ru: 'ZeroCent', en: 'ZeroCent' },
   instrument_tuning: { ru: 'Инструмент · Строй', en: 'Instrument · Tuning' },
   reference: { ru: 'Опорная частота', en: 'Reference pitch' },
   settings: { ru: 'Настройки', en: 'Settings' },
@@ -31,8 +31,8 @@ const D = {
   retry: { ru: 'Повторить', en: 'Retry' },
   perm_title: { ru: 'Нужен доступ к микрофону', en: 'Microphone access needed' },
   perm_text: {
-    ru: 'Unisono слушает микрофон, чтобы показывать ноту. Звук не записывается и никуда не передаётся.',
-    en: 'Unisono listens to the microphone to show the note. Audio is never recorded or sent anywhere.',
+    ru: 'ZeroCent слушает микрофон, чтобы показывать ноту. Звук не записывается и никуда не передаётся.',
+    en: 'ZeroCent listens to the microphone to show the note. Audio is never recorded or sent anywhere.',
   },
   perm_settings: { ru: 'Открыть настройки', en: 'Open settings' },
   listen: { ru: 'Слушать', en: 'Listen' },

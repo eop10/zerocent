@@ -167,7 +167,7 @@ onDestroy -> drop AudioStream
 Мы подписываем **собственным ключом** (self-signed), а не ключом Google Play:
 
 ```bash
-keytool -genkeypair -v -keystore unisono-release.jks -alias unisono \
+keytool -genkeypair -v -keystore zerocent-release.jks -alias zerocent \
   -keyalg RSA -keysize 2048 -validity 10000
 ```
 
@@ -234,7 +234,7 @@ pub fn open(sink: rtrb::Producer<f32>) -> Result<(cpal::Stream, u32), AudioError
 
 ```json
 {
-  "productName": "Unisono",
+  "productName": "ZeroCent",
   "identifier": "app.unisono.tuner",
   "build": {
     "frontendDist": "../ui/dist"
@@ -251,7 +251,7 @@ pub fn open(sink: rtrb::Producer<f32>) -> Result<(cpal::Stream, u32), AudioError
   },
   "app": {
     "windows": [
-      { "title": "Unisono", "width": 900, "height": 640, "minWidth": 720, "minHeight": 520 }
+      { "title": "ZeroCent", "width": 900, "height": 640, "minWidth": 720, "minHeight": 520 }
     ]
   }
 }
@@ -270,7 +270,7 @@ pub fn open(sink: rtrb::Producer<f32>) -> Result<(cpal::Stream, u32), AudioError
 
 ```bash
 /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string 'Тюнер слушает струну. Звук не записывается.'" \
-  "target/release/bundle/macos/Unisono.app/Contents/Info.plist"
+  "target/release/bundle/macos/ZeroCent.app/Contents/Info.plist"
 ```
 
 ### 7.2.3. Распространение без Apple Developer Program
@@ -293,9 +293,9 @@ bash scripts/build-macos.sh   # обе сборки, проверки бандл
 
 | macOS | Действие |
 | --- | --- |
-| 14 и старше | правый клик по `Unisono.app` → «Открыть» → «Открыть» |
+| 14 и старше | правый клик по `ZeroCent.app` → «Открыть» → «Открыть» |
 | 15 Sequoia и новее | «Системные настройки → Конфиденциальность и безопасность → Всё равно открыть» |
-| Продвинутый вариант | `xattr -d com.apple.quarantine /Applications/Unisono.app` |
+| Продвинутый вариант | `xattr -d com.apple.quarantine /Applications/ZeroCent.app` |
 
 Ограничения этого пути:
 
@@ -310,10 +310,10 @@ hardened runtime и notarization — bundle id и DMG не меняются. П�
 
 ```bash
 codesign --force --deep --options runtime --timestamp \
-  --sign "Developer ID Application: ..." --entitlements desktopApp/entitlements.plist Unisono.app
-xcrun notarytool submit Unisono-1.0.0.dmg --keychain-profile unisono-notary --wait
-xcrun stapler staple Unisono-1.0.0.dmg
-spctl -a -vvv -t install Unisono.app
+  --sign "Developer ID Application: ..." --entitlements desktopApp/entitlements.plist ZeroCent.app
+xcrun notarytool submit ZeroCent-1.0.0.dmg --keychain-profile zerocent-notary --wait
+xcrun stapler staple ZeroCent-1.0.0.dmg
+spctl -a -vvv -t install ZeroCent.app
 ```
 
 ### 7.2.4. Окно и меню
@@ -368,7 +368,7 @@ let supported = device.default_input_config()?;   // 48 кГц, f32, моно/с
 | Подпись | нет; SmartScreen покажет «Windows protected your PC» → «Подробнее» → «Выполнить всё равно» |
 | Данные | `%APPDATA%\app.unisono.tuner\` |
 
-Команда: `npm run tauri build` на Windows-раннере; артефакт — `bundle/nsis/Unisono_<version>_x64-setup.exe`.
+Команда: `npm run tauri build` на Windows-раннере; артефакт — `bundle/nsis/ZeroCent_<version>_x64-setup.exe`.
 Authenticode-сертификат можно добавить позже, код и bundle id не меняются.
 
 ## 7.2.7. Linux

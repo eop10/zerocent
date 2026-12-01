@@ -213,7 +213,7 @@ jobs:
           find dist-release -type f \( -name '*.dmg' -o -name '*.exe' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.pkg.tar.zst' \) -exec cp -v {} release-assets/ \;
           RELEASE_APK=$(find dist-release -type f -name '*release*.apk' ! -name '*unsigned*' | head -n 1 || true)
           if [ -n "$RELEASE_APK" ]; then
-            cp -v "$RELEASE_APK" "release-assets/Unisono_${VER}_android.apk"
+            cp -v "$RELEASE_APK" "release-assets/ZeroCent_${VER}_android.apk"
           else
             find dist-release -type f -name '*.apk' -exec cp -v {} release-assets/ \;
           fi

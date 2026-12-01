@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Unisono — интерактивный прототип</title>
+<title>ZeroCent — интерактивный прототип</title>
 <link rel="stylesheet" href="fonts.css">
 <style>
   /* ================= токены ================= */
@@ -330,12 +330,12 @@
         <div class="sheet" id="sheet" role="dialog" aria-modal="true"></div>
       </div>
     </div>
-    <div class="caption">Unisono · прототип</div>
+    <div class="caption">ZeroCent · прототип</div>
   </div>
 
   <aside class="demo">
     <span class="badge">демо-панель</span>
-    <h1>Unisono</h1>
+    <h1>ZeroCent</h1>
     <p class="hint">Не часть интерфейса. Переключайте устройство, состояние и отклонение, чтобы проверить, как ведёт себя макет.</p>
 
     <div class="dgroup">
@@ -616,7 +616,7 @@ function render() {
   if (state.device === "desktop" && !dev.querySelector(".titlebar")) {
     dev.insertAdjacentHTML("afterbegin",
       `<div class="titlebar"><div class="lights"><i></i><i></i><i></i></div>
-       <div class="wintitle">Unisono</div></div>`);
+       <div class="wintitle">ZeroCent</div></div>`);
     el("app").classList.add("in-window");
   }
   if (state.device === "phone") {

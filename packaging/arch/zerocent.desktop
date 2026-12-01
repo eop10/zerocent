@@ -1,10 +1,10 @@
 [Desktop Entry]
-Name=Unisono
+Name=ZeroCent
 Comment=Offline multi-instrument string and chromatic tuner
-Exec=unisono
-Icon=unisono
+Exec=zerocent
+Icon=zerocent
 Terminal=false
 Type=Application
 Categories=AudioVideo;Audio;Music;
 Keywords=tuner;guitar;music;pitch;
-StartupWMClass=unisono
+StartupWMClass=zerocent

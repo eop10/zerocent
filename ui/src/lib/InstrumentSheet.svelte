@@ -41,7 +41,7 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'unisono-presets.json';
+      a.download = 'zerocent-presets.json';
       a.click();
       URL.revokeObjectURL(url);
     } catch {

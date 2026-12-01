@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="brand/readme-header.png" alt="Unisono" width="560">
+  <img src="brand/readme-header.png" alt="ZeroCent" width="560">
 </p>
 
-<h1 align="center">Unisono</h1>
+<h1 align="center">ZeroCent</h1>
 
 <p align="center">
   Offline multi-instrument string &amp; chromatic tuner with custom tunings and adjustable A4.<br>
@@ -52,7 +52,7 @@ A precision tuner for stringed instruments: Guitar (6/7), Bass (4/5), Ukulele, V
 ## Structure
 
 ```text
-unisono/
+zerocent/
 ├── crates/                    tuner-core, tuner-audio, tuner-storage
 ├── src-tauri/                 Tauri 2 shell
 ├── ui/                        Svelte 5 + TypeScript
@@ -75,19 +75,19 @@ npm run tauri android build  # Android APK
 
 ## First Launch (Unsigned / Sideload Builds)
 
-**macOS.** Open the DMG, drag `Unisono.app` to Applications, then:
-- macOS 14 and earlier: right-click `Unisono.app` → "Open" → "Open";
+**macOS.** Open the DMG, drag `ZeroCent.app` to Applications, then:
+- macOS 14 and earlier: right-click `ZeroCent.app` → "Open" → "Open";
 - macOS 15+: *System Settings → Privacy & Security → Open Anyway*.
 
 **Windows.** Run the NSIS installer → "More info" → "Run anyway".
 
 **Linux.**
-- Ubuntu / Debian: `sudo apt install ./Unisono_*.deb`
-- Fedora / openSUSE: `sudo dnf install ./Unisono-*.rpm`
-- Arch / Manjaro: `sudo pacman -U ./unisono-bin-*.pkg.tar.zst` (or [`packaging/arch/PKGBUILD`](packaging/arch/PKGBUILD))
-- Universal AppImage: `chmod +x Unisono-*.AppImage && ./Unisono-*.AppImage`
+- Ubuntu / Debian: `sudo apt install ./ZeroCent_*.deb`
+- Fedora / openSUSE: `sudo dnf install ./ZeroCent-*.rpm`
+- Arch / Manjaro: `sudo pacman -U ./zerocent-bin-*.pkg.tar.zst` (or [`packaging/arch/PKGBUILD`](packaging/arch/PKGBUILD))
+- Universal AppImage: `chmod +x ZeroCent-*.AppImage && ./ZeroCent-*.AppImage`
 - If WebKitGTK shows a blank window on NVIDIA + Wayland:
-  `WEBKIT_DISABLE_DMABUF_RENDERER=1 unisono`
+  `WEBKIT_DISABLE_DMABUF_RENDERER=1 zerocent`
 
 **Android (sideload).**
 - Requires Android 8.0+ (API 26+), `arm64-v8a` or `armeabi-v7a`.
@@ -95,9 +95,9 @@ npm run tauri android build  # Android APK
 
 ## License
 
-Code is licensed under the [Apache License 2.0](LICENSE). The **Unisono** name and brand assets (`brand/`) are proprietary and not covered by Apache 2.0.
+Code is licensed under the [Apache License 2.0](LICENSE). The **ZeroCent** name and brand assets (`brand/`) are proprietary and not covered by Apache 2.0.
 
 ## Privacy & Contact
 
-Unisono never records audio or sends data over the network: see [PRIVACY.md](PRIVACY.md).
+ZeroCent never records audio or sends data over the network: see [PRIVACY.md](PRIVACY.md).
 Questions & security: **egorprisiazhniy@gmail.com**.

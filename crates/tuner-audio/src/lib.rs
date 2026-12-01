@@ -81,7 +81,7 @@ pub fn spawn_analyzer(
     mut on_state: impl FnMut(TunerState) + Send + 'static,
 ) -> JoinHandle<()> {
     std::thread::Builder::new()
-        .name("unisono-analyzer".into())
+        .name("zerocent-analyzer".into())
         .spawn(move || {
             // Сырая история (перекрывающиеся окна) и копия для детектора.
             let mut buffer: Vec<f32> = Vec::with_capacity(16_384);

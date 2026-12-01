@@ -3,7 +3,7 @@
 //! Запуск: `cargo run -p tuner-audio --example tcc_status`.
 //!
 //! Для приёмки (Prompt 4B, часть 3.4): сравните вывод до и после
-//! переключения Unisono в «Системные настройки → Конфиденциальность →
+//! переключения ZeroCent в «Системные настройки → Конфиденциальность →
 //! Микрофон».
 
 use tuner_audio::tcc::{mic_status, MicPermission};

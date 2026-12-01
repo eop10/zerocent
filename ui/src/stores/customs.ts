@@ -83,7 +83,7 @@ export interface ExportedPreset {
 }
 
 export interface ExportedPresetsBundle {
-  format: 'unisono-presets';
+  format: 'zerocent-presets';
   version: 1;
   presets: ExportedPreset[];
 }
@@ -92,7 +92,7 @@ export interface ExportedPresetsBundle {
 export function exportPresetsJson(): { json: string; count: number } {
   const list = get(customs);
   const bundle: ExportedPresetsBundle = {
-    format: 'unisono-presets',
+    format: 'zerocent-presets',
     version: 1,
     presets: list.map((t) => ({
       instrumentId: t.instrument_id,

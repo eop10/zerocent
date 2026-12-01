@@ -3,8 +3,8 @@
 
 # -- Сведения о проекте ------------------------------------------------------
 
-project = 'Unisono'
-copyright = '2026, Команда Unisono'
+project = 'ZeroCent'
+copyright = '2026, Команда ZeroCent'
 author = 'Системный аналитик'
 
 # Версия документа: показывается в подвале и в метаданных HTML.
@@ -69,7 +69,7 @@ suppress_warnings = [
 html_theme = 'alabaster'
 
 html_theme_options = {
-    'description': 'Unisono — мультиинструментальный тюнер на Rust + Tauri для macOS, Windows, Linux и Android',
+    'description': 'ZeroCent — мультиинструментальный тюнер на Rust + Tauri для macOS, Windows, Linux и Android',
     # Ширина: таблицы и JSON-примеры требуют больше места, чем дефолтные 940 px.
     'page_width': '1400px',
     'sidebar_width': '280px',
@@ -86,8 +86,8 @@ html_theme_options = {
     'code_font_size': '0.82em',
 }
 
-html_title = 'Unisono — технический проект'
-html_short_title = 'Unisono'
+html_title = 'ZeroCent — технический проект'
+html_short_title = 'ZeroCent'
 html_static_path = ['_static']
 html_css_files = ['custom.css']
 html_last_updated_fmt = '%d.%m.%Y'

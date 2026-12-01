@@ -74,8 +74,8 @@ opt-level = 3
 | DMG (x86_64) | `npm run tauri build -- --target x86_64-apple-darwin` |
 | Windows-установщик | `npm run tauri build` на Windows (NSIS) |
 | Linux AppImage / deb | `npm run tauri build` на Linux |
-| Ad-hoc подпись | `codesign --force --deep --sign - Unisono.app` |
-| Свой Android-ключ | `keytool -genkeypair -v -keystore unisono-release.jks -alias unisono ...` |
+| Ad-hoc подпись | `codesign --force --deep --sign - ZeroCent.app` |
+| Свой Android-ключ | `keytool -genkeypair -v -keystore zerocent-release.jks -alias zerocent ...` |
 | Проверка APK | `apksigner verify --print-certs app-release.apk` |
 | APK / AAB | `npm run tauri android build -- --apk` / `--aab` |
 | UI отдельно | `npm --prefix ui run dev` |
@@ -350,12 +350,12 @@ jobs:
 **macOS (GitHub Releases, без Apple Developer Program)**
 
 1. `version` = `X.Y.Z` в `tauri.conf.json`.
-2. `plutil -p "…/Unisono.app/Contents/Info.plist"` содержит `NSMicrophoneUsageDescription`.
+2. `plutil -p "…/ZeroCent.app/Contents/Info.plist"` содержит `NSMicrophoneUsageDescription`.
 3. Собраны per-arch DMG (`aarch64` и `x86_64`), `.app` подписан ad-hoc.
 4. Notarization **не выполняется**; `spctl` ожидаемо вернёт `rejected` — это нормально для unsigned.
 5. В README есть блок «Первый запуск» со шагами для macOS 14 и 15+.
-6. Установка с нуля на Apple Silicon (`Unisono_*_aarch64.dmg`) и Intel
-   (`Unisono_*_x86_64.dmg`): DMG открывается, приложение запускается после
+6. Установка с нуля на Apple Silicon (`ZeroCent_*_aarch64.dmg`) и Intel
+   (`ZeroCent_*_x86_64.dmg`): DMG открывается, приложение запускается после
    «Всё равно открыть», микрофон работает.
 7. DMG + SHA-256 в GitHub Releases; в «О программе» указано `unsigned build`.
 
@@ -371,7 +371,7 @@ jobs:
 
 1. AppImage собран на Ubuntu 24.04, `.deb` — для Debian/Ubuntu.
 2. Запуск на Ubuntu 24.04 и Fedora 40: WebKitGTK окно, ALSA/PipeWire микрофон.
-3. AppImage исполняемый (`chmod +x`), `.deb` ставится через `apt install ./Unisono_*.deb`.
+3. AppImage исполняемый (`chmod +x`), `.deb` ставится через `apt install ./ZeroCent_*.deb`.
 4. В README — про NVIDIA и `WEBKIT_DISABLE_DMABUF_RENDERER=1`.
 5. AppImage/`.deb` + SHA-256 в GitHub Releases.
 

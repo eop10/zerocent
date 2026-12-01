@@ -6,7 +6,7 @@
 
 ## 1. Контекст
 
-Unisono — мультиинструментальный тюнер (Rust + Tauri 2 + Svelte) для macOS, Windows, Linux
+ZeroCent — мультиинструментальный тюнер (Rust + Tauri 2 + Svelte) для macOS, Windows, Linux
 и Android. Продукт офлайновый, без аккаунтов и телеметрии. Версия — 0.1.0,
 package/bundle id — `app.unisono.tuner`.
 
@@ -67,7 +67,7 @@ docs/                      # спецификация
    (`lto`, `codegen-units = 1`, `panic = "abort"`, `strip`).
 2. `npm create vite@latest ui -- --template svelte-ts`; `npm install` в корне.
 3. `npm run tauri init` → `src-tauri/`; `identifier = app.unisono.tuner`,
-   `productName = Unisono`, окно 900×640.
+   `productName = ZeroCent`, окно 900×640.
 4. `npm run tauri android init` → `src-tauri/gen/android/`; **закоммитить** сгенерированный проект.
 5. CI: `.github/workflows/docs.yml` уже есть; добавить `ci.yml` с `cargo fmt --check`,
    `cargo clippy -D warnings`, `cargo test`, `npm --prefix ui run build`.
@@ -118,7 +118,7 @@ docs/                      # спецификация
 
 ## 10. Открытые вопросы (не блокируют код)
 
-- **Q13** — юридическая проверка «Unisono» (классы 9/15/41) до публичного релиза.
+- **Q13** — юридическая проверка «ZeroCent» (классы 9/15/41) до публичного релиза.
 - **Q15** — базовая версия Linux: Ubuntu 24.04+/Fedora 40+, без Snap/Flatpak.
 - **Q6/Q8** — состав 1.1 и сроки iOS, после 0.1.0.
 

@@ -631,7 +631,7 @@ describe('settings and presets survive restart (5.2–5.6)', () => {
 
       // Re-importing the same JSON skips duplicate DADGAD, imports a new one, ignores unknown instrument
       const payload = JSON.stringify({
-        format: 'unisono-presets',
+        format: 'zerocent-presets',
         version: 1,
         presets: [
           { instrumentId: 'guitar', name: 'DADGAD', strings: [38, 45, 50, 55, 57, 62] },

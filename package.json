@@ -1,8 +1,8 @@
 {
-  "name": "unisono",
+  "name": "zerocent",
   "private": true,
   "version": "0.2.0",
-  "description": "Unisono — offline multi-instrument tuner (Tauri 2 + Rust + Svelte)",
+  "description": "ZeroCent — offline multi-instrument tuner (Tauri 2 + Rust + Svelte)",
   "scripts": {
     "tauri": "tauri"
   },

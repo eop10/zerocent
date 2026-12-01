@@ -110,7 +110,7 @@ impl<S: AudioSource + 'static> SupervisedCapture<S> {
         });
         capture.start_stream()?;
         let supervisor = std::thread::Builder::new()
-            .name("unisono-watchdog".into())
+            .name("zerocent-watchdog".into())
             .spawn({
                 let capture = Arc::clone(&capture);
                 move || capture.supervise()

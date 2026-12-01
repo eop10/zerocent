@@ -1,4 +1,4 @@
-//! Нативное меню (6.7, 7.2.4): macOS — «О программе Unisono» (версия,
+//! Нативное меню (6.7, 7.2.4): macOS — «О программе ZeroCent» (версия,
 //! Apache-2.0, `unsigned build`, ссылка на PRIVACY.md), «Настройки…» ⌘,,
 //! Hide / Hide Others / Show All, «Выход» ⌘Q; Правка для полей ввода.
 //! Не-macOS — минимальное меню (Настройки, Выход), без macOS-специфики.
@@ -19,7 +19,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     #[cfg(target_os = "macos")]
     let menu = {
         let about = AboutMetadata {
-            name: Some("Unisono".into()),
+            name: Some("ZeroCent".into()),
             version: Some(env!("CARGO_PKG_VERSION").into()),
             copyright: Some("© 2026 Егор Присяжный. Apache-2.0".into()),
             license: Some("Apache-2.0".into()),
@@ -29,7 +29,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
             website_label: Some("PRIVACY.md".into()),
             ..Default::default()
         };
-        let app_menu = SubmenuBuilder::new(app, "Unisono")
+        let app_menu = SubmenuBuilder::new(app, "ZeroCent")
             .about(Some(about))
             .separator()
             .item(&settings)

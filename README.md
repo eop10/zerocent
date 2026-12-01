@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="brand/readme-header.png" alt="Unisono" width="560">
+  <img src="brand/readme-header.png" alt="ZeroCent" width="560">
 </p>
 
-<h1 align="center">Unisono</h1>
+<h1 align="center">ZeroCent</h1>
 
 <p align="center">
   Мультиинструментальный тюнер с настраиваемой опорной частотой A4.<br>
@@ -79,7 +79,7 @@
 ## Структура
 
 ```text
-unisono/
+zerocent/
 ├── crates/            tuner-core, tuner-audio, tuner-storage
 ├── src-tauri/         оболочка Tauri 2
 ├── ui/                Svelte + TypeScript
@@ -120,18 +120,18 @@ npm run tauri android dev    # Android
 ## Первый запуск (сборки без подписи)
 
 **macOS.** Открыть DMG, перетащить в Applications, затем:
-- macOS 14 и старше: правый клик по `Unisono.app` → «Открыть» → «Открыть»;
+- macOS 14 и старше: правый клик по `ZeroCent.app` → «Открыть» → «Открыть»;
 - macOS 15+: «Системные настройки → Конфиденциальность и безопасность → Всё равно открыть».
 
 **Windows.** Запустить установщик → «Подробнее» → «Выполнить всё равно».
 
 **Linux.**
-- Ubuntu / Debian: `sudo apt install ./Unisono_*.deb`
-- Fedora / openSUSE: `sudo dnf install ./Unisono-*.rpm`
-- Arch / Manjaro: `sudo pacman -U ./unisono-bin-*.pkg.tar.zst` (или [`packaging/arch/PKGBUILD`](packaging/arch/PKGBUILD))
-- Универсальный AppImage: `chmod +x Unisono-*.AppImage && ./Unisono-*.AppImage`
+- Ubuntu / Debian: `sudo apt install ./ZeroCent_*.deb`
+- Fedora / openSUSE: `sudo dnf install ./ZeroCent-*.rpm`
+- Arch / Manjaro: `sudo pacman -U ./zerocent-bin-*.pkg.tar.zst` (или [`packaging/arch/PKGBUILD`](packaging/arch/PKGBUILD))
+- Универсальный AppImage: `chmod +x ZeroCent-*.AppImage && ./ZeroCent-*.AppImage`
 - Если на GPU NVIDIA + Wayland окно WebKitGTK открывается белым или не рисуется:
-  `WEBKIT_DISABLE_DMABUF_RENDERER=1 unisono`
+  `WEBKIT_DISABLE_DMABUF_RENDERER=1 zerocent`
 
 **Android (sideload).**
 - Требования: Android 8.0+ (API 26+), архитектуры `arm64-v8a` или `armeabi-v7a`.
@@ -141,7 +141,7 @@ npm run tauri android dev    # Android
 
 ## Лицензия
 
-Код — [Apache License 2.0](LICENSE). Название **Unisono** и логотип (`brand/`) —
+Код — [Apache License 2.0](LICENSE). Название **ZeroCent** и логотип (`brand/`) —
 собственность автора и не покрываются лицензией Apache 2.0.
 
 ## Приватность и контакты
