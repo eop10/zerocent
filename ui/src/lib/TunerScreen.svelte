@@ -184,6 +184,29 @@
       }
     });
   }
+  let displayCents = $state<number | null>(null);
+  let lastCentsAt = 0;
+  $effect(() => {
+    if (st.kind === 'uncertain' || st.cents === null || idle) {
+      if (untrack(() => displayCents !== null)) {
+        displayCents = null;
+      }
+      lastCentsAt = 0;
+      return;
+    }
+    const now = performance.now();
+    const prev = untrack(() => displayCents);
+    if (
+      prev === null ||
+      st.kind === 'intune' ||
+      Math.abs(st.cents - prev) >= 3 ||
+      now - lastCentsAt >= 90
+    ) {
+      displayCents = st.cents;
+      lastCentsAt = now;
+    }
+  });
+
   let liveText = $state('');
   let lastLiveKey = '';
   $effect(() => {
@@ -282,7 +305,7 @@
       <div class="centsrow">
         <!-- 6.3.2: в Uncertain цифры скрыты — «—», подпись «центов» не показывается. -->
         <span class="cents" class:empty={idle || st.kind === 'uncertain'}>
-          {st.kind === 'uncertain' || st.cents === null ? '—' : fmtCents(st.cents)}
+          {st.kind === 'uncertain' || displayCents === null ? '—' : fmtCents(displayCents)}
         </span>
         <span class="centslbl" class:hidden={st.kind === 'silent' || st.kind === 'uncertain'}>
           {t(lang, 'cents')}

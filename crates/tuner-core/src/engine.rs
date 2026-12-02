@@ -356,6 +356,8 @@ pub struct TunerEngine {
     intune_ms: f32,
     last: Option<LastReading>,
     samples_since_confident: u64,
+    prev_db: f32,
+    attack_blank_ms: f32,
 }
 
 impl TunerEngine {
@@ -369,6 +371,8 @@ impl TunerEngine {
             intune_ms: 0.0,
             last: None,
             samples_since_confident: 0,
+            prev_db: -180.0,
+            attack_blank_ms: 0.0,
         }
     }
 
@@ -412,6 +416,8 @@ impl TunerEngine {
         self.intune_ms = 0.0;
         self.last = None;
         self.samples_since_confident = 0;
+        self.prev_db = -180.0;
+        self.attack_blank_ms = 0.0;
     }
 
     /// Обрабатывает кадр длиной ≥ [`Self::window`]; возвращает состояние для UI.
@@ -434,6 +440,39 @@ impl TunerEngine {
             _ if raw.len() >= window => level_db(&raw[..window]),
             _ => -180.0,
         };
+
+        // Подавление атаки: при резком скачке громкости (+6 дБ) на звучащей струне
+        // пропускаем первые 65 мс транзиента, чтобы игла не подпрыгивала при каждом щипке.
+        if db - self.prev_db >= 6.0 && self.prev_db > -60.0 && self.last.is_some() {
+            self.attack_blank_ms = 65.0;
+        }
+        self.prev_db = db;
+
+        if self.attack_blank_ms > 0.0
+            && matches!(
+                estimate,
+                Some(Estimate::Pitch { .. }) | Some(Estimate::Uncertain { .. })
+            )
+        {
+            if let Some(last) = self.last.as_ref() {
+                self.attack_blank_ms = (self.attack_blank_ms - dt_ms as f32).max(0.0);
+                let kind = if self.intune_ms >= INTUNE_HOLD_MS {
+                    TunerKind::InTune
+                } else {
+                    TunerKind::Tracking
+                };
+                return TunerState {
+                    kind,
+                    f0: Some(last.f0),
+                    cents: Some(last.cents),
+                    clarity: 1.0,
+                    db,
+                    note_midi: Some(last.note_midi),
+                    target_hz: Some(last.target_hz),
+                    string_indices: last.string_indices.clone(),
+                };
+            }
+        }
 
         match estimate {
             None | Some(Estimate::Silent) | Some(Estimate::Uncertain { .. }) => {
@@ -551,8 +590,12 @@ impl TunerEngine {
                 if target_changed {
                     self.intune_ms = 0.0;
                 }
+                let exit_tol = self.config.tolerance_cents * 1.4;
+                let was_intune = self.intune_ms >= INTUNE_HOLD_MS;
                 if outcome.cents.abs() <= self.config.tolerance_cents {
                     self.intune_ms += dt_ms as f32;
+                } else if was_intune && outcome.cents.abs() <= exit_tol {
+                    // Гистерезис выхода из «в строе»: мелкие колебания не срывают статус.
                 } else {
                     self.intune_ms = 0.0;
                 }

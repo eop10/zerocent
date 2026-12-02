@@ -6,8 +6,10 @@
 
 /// Окно медианы (кадры).
 const MEDIAN_LEN: usize = 5;
-/// Коэффициент EMA.
+/// Коэффициент EMA при быстром изменении высоты (≥ 5 центов).
 const ALPHA: f64 = 0.30;
+/// Коэффициент EMA при тонкой доводке около цели (0 центов).
+const ALPHA_FINE: f64 = 0.10;
 /// Разрыв сигнала, после которого фильтр сбрасывается (мс).
 const RESET_SILENCE_MS: f64 = 400.0;
 
@@ -78,7 +80,15 @@ impl SmoothingFilter {
 
         let s = match self.ema {
             None => median,
-            Some(prev) => ALPHA * median + (1.0 - ALPHA) * prev,
+            Some(prev) => {
+                let delta = (median - prev).abs();
+                let alpha = if delta >= 5.0 {
+                    ALPHA
+                } else {
+                    ALPHA_FINE + (ALPHA - ALPHA_FINE) * (delta / 5.0)
+                };
+                alpha * median + (1.0 - alpha) * prev
+            }
         };
         self.ema = Some(s);
         Some(440.0 * 2f64.powf(s / 1200.0))
