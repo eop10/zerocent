@@ -14,7 +14,7 @@
   import { closeOverlay } from '../stores/overlay';
   import { getInputDevices, saveSettings, setInputDevice } from '../ipc/commands';
   import { get } from 'svelte/store';
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { getVersion } from '@tauri-apps/api/app';
 
   const s = $derived($settings);
@@ -25,21 +25,40 @@
   let devices = $state<string[]>([]);
   let appVersion = $state<string>('—');
   let confirmReset = $state(false);
-  let resetTimer: ReturnType<typeof setTimeout> | null = null;
+  let resetSeconds = $state(3);
+  let resetInterval: ReturnType<typeof setInterval> | null = null;
+
+  function clearResetTimer() {
+    if (resetInterval !== null) {
+      clearInterval(resetInterval);
+      resetInterval = null;
+    }
+  }
+
+  function cancelReset() {
+    clearResetTimer();
+    confirmReset = false;
+  }
 
   function onResetClick() {
     if (!confirmReset) {
       confirmReset = true;
-      if (resetTimer !== null) clearTimeout(resetTimer);
-      resetTimer = setTimeout(() => {
-        confirmReset = false;
-      }, 3000);
+      resetSeconds = 3;
+      clearResetTimer();
+      resetInterval = setInterval(() => {
+        if (resetSeconds <= 1) {
+          cancelReset();
+        } else {
+          resetSeconds -= 1;
+        }
+      }, 1000);
       return;
     }
-    if (resetTimer !== null) clearTimeout(resetTimer);
-    confirmReset = false;
+    cancelReset();
     resetSettings();
   }
+
+  onDestroy(clearResetTimer);
 
   onMount(() => {
     void getVersion()
@@ -229,10 +248,10 @@
     {/if}
     <div class="actions" style="justify-content:flex-start; gap: 8px;">
       <button class="btn danger" onclick={onResetClick}>
-        {confirmReset ? t(lang, 'reset_confirm') : t(lang, 'reset')}
+        {confirmReset ? `${t(lang, 'reset_confirm')} (${resetSeconds})` : t(lang, 'reset')}
       </button>
       {#if confirmReset}
-        <button class="btn ghost" onclick={() => (confirmReset = false)}>{t(lang, 'cancel')}</button>
+        <button class="btn ghost" onclick={cancelReset}>{t(lang, 'cancel')}</button>
       {/if}
     </div>
   {/if}
