@@ -90,11 +90,23 @@
     document.documentElement.dataset.bigType = s.bigType ? '1' : '0';
     document.documentElement.lang = s.language;
   });
+  async function retryCatalog(): Promise<void> {
+    await loadCatalog();
+    if (get(catalogError)) return;
+    await loadSettings();
+    await loadPresets();
+    await applySettingsToEngine();
+    void startListening();
+  }
 </script>
 
 <div class="app-shell" class:big-type={s.bigType}>
   {#if $catalogError}
-    <p class="catalog-error">{t(s.language, 'catalog_error')}</p>
+    <div class="state-screen">
+      <h2>{t(s.language, 'catalog_error_title')}</h2>
+      <p>{t(s.language, 'catalog_error')}</p>
+      <button class="btn primary" onclick={() => void retryCatalog()}>{t(s.language, 'retry')}</button>
+    </div>
   {:else}
     <TunerScreen />
   {/if}

@@ -111,9 +111,20 @@ const D = {
   ref_442: { ru: 'оркестровая', en: 'orchestral' },
   ref_443: { ru: 'высокий оркестровый', en: 'high orchestral' },
   ref_466: { ru: 'высокий барочный', en: 'high baroque' },
+  catalog_error_title: {
+    ru: 'Не удалось загрузить инструменты',
+    en: 'Failed to load instruments',
+  },
   catalog_error: {
-    ru: 'Каталог недоступен: запустите приложение через tauri dev.',
-    en: 'Catalog unavailable: run the app via tauri dev.',
+    ru: 'Не удалось получить список инструментов и строёв от аудиоядра. Попробуйте повторить.',
+    en: 'Could not load the instrument and tuning catalog. Please try again.',
+  },
+  capo_short: { ru: 'Капо', en: 'Capo' },
+  reset_confirm: { ru: 'Точно сбросить?', en: 'Confirm reset?' },
+  export_error: { ru: 'Не удалось сохранить файл строёв', en: 'Failed to save presets file' },
+  settings_save_error: {
+    ru: 'Не удалось сохранить настройки на диск',
+    en: 'Could not save settings to disk',
   },
   capo: { ru: 'Каподастр', en: 'Capo' },
   capo_off: { ru: 'Без капо', en: 'Off' },

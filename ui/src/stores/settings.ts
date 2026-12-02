@@ -72,15 +72,21 @@ export const showStrings = derived(currentInstrument, (i) => i?.kind === 'String
 
 let hydrated = false;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
+export const settingsSaveError = writable<boolean>(false);
 
 function scheduleSave(): void {
   if (!hydrated) return; // первичное наполнение из файла назад не пишем
   if (saveTimer !== null) clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     saveTimer = null;
-    void ipcSaveSettings(get(settings)).catch(() => {
-      // Хранение — не критичный путь: ошибка только в консоль.
-    });
+    void ipcSaveSettings(get(settings))
+      .then(() => {
+        settingsSaveError.set(false);
+      })
+      .catch((e) => {
+        console.error('saveSettings failed:', e);
+        settingsSaveError.set(true);
+      });
   }, 300);
 }
 

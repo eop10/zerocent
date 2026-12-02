@@ -28,13 +28,16 @@
 
   async function onExport() {
     const { json, count } = exportPresetsJson();
-    void navigator.clipboard?.writeText(json).catch(() => {});
-    try {
-      const savedPath = await exportPresetsFile(json);
-      transferMsg = `${t(lang, 'exported_count')} ${count} → ${savedPath}`;
+    const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+    if (isTauri) {
+      try {
+        const savedPath = await exportPresetsFile(json);
+        void navigator.clipboard?.writeText(json).catch(() => {});
+        transferMsg = `${t(lang, 'exported_count')} ${count} → ${savedPath}`;
+      } catch {
+        transferMsg = t(lang, 'export_error');
+      }
       return;
-    } catch {
-      // Вне Tauri (браузер) — fallback на скачивание blob.
     }
     try {
       const blob = new Blob([json], { type: 'application/json' });
@@ -44,10 +47,11 @@
       a.download = 'zerocent-presets.json';
       a.click();
       URL.revokeObjectURL(url);
+      void navigator.clipboard?.writeText(json).catch(() => {});
+      transferMsg = `${t(lang, 'exported_count')} ${count}`;
     } catch {
-      // Игнорируем ограничения скачивания, JSON уже в буфере обмена.
+      transferMsg = t(lang, 'export_error');
     }
-    transferMsg = `${t(lang, 'exported_count')} ${count}`;
   }
 
   async function onImportFile(e: Event & { currentTarget: HTMLInputElement }) {

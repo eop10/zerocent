@@ -7,6 +7,7 @@
     getPlatform,
     resetSettings,
     settings,
+    settingsSaveError,
     updateSetting,
   } from '../stores/settings';
   import { listening, startListening, stopListening } from '../stores/tuner';
@@ -22,7 +23,23 @@
   let tab = $state<'tuner' | 'display' | 'about'>('tuner');
   let platform = $state<string>('desktop');
   let devices = $state<string[]>([]);
-  let appVersion = $state<string>('0.3.2');
+  let appVersion = $state<string>('—');
+  let confirmReset = $state(false);
+  let resetTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function onResetClick() {
+    if (!confirmReset) {
+      confirmReset = true;
+      if (resetTimer !== null) clearTimeout(resetTimer);
+      resetTimer = setTimeout(() => {
+        confirmReset = false;
+      }, 3000);
+      return;
+    }
+    if (resetTimer !== null) clearTimeout(resetTimer);
+    confirmReset = false;
+    resetSettings();
+  }
 
   onMount(() => {
     void getVersion()
@@ -207,8 +224,16 @@
       ZeroCent · {t(lang, 'version')} {appVersion} · {t(lang, 'unsigned')}<br />
       {t(lang, 'licenses')} · {t(lang, 'privacy')}
     </p>
-    <div class="actions" style="justify-content:flex-start">
-      <button class="btn danger" onclick={resetSettings}>{t(lang, 'reset')}</button>
+    {#if $settingsSaveError}
+      <p class="err" role="status">{t(lang, 'settings_save_error')}</p>
+    {/if}
+    <div class="actions" style="justify-content:flex-start; gap: 8px;">
+      <button class="btn danger" onclick={onResetClick}>
+        {confirmReset ? t(lang, 'reset_confirm') : t(lang, 'reset')}
+      </button>
+      {#if confirmReset}
+        <button class="btn ghost" onclick={() => (confirmReset = false)}>{t(lang, 'cancel')}</button>
+      {/if}
     </div>
   {/if}
 </Sheet>

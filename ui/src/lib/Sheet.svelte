@@ -28,7 +28,26 @@
     const first = panel?.querySelector<HTMLElement>('[data-autofocus]') ??
       panel?.querySelector<HTMLElement>(FOCUSABLE);
     first?.focus();
+
+    let closedByPop = false;
+    let pushed = false;
+    try {
+      window.history.pushState({ zerocentSheet: true }, '');
+      pushed = true;
+    } catch {
+      // Игнорируем в средах без history API.
+    }
+    const onPop = () => {
+      closedByPop = true;
+      onClose();
+    };
+    window.addEventListener('popstate', onPop);
+
     return () => {
+      window.removeEventListener('popstate', onPop);
+      if (pushed && !closedByPop && window.history.state?.zerocentSheet) {
+        window.history.back();
+      }
       (restore as HTMLElement | null)?.focus?.();
     };
   });

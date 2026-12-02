@@ -453,7 +453,7 @@ describe('capo, temperament, autoAdvance UI', () => {
     settings.update((s) => ({ ...s, capo: 2, temperament: 'equal', autoAdvance: false }));
     const screen = render(TunerScreen);
     await tick();
-    expect(screen.container.textContent).toContain('Capo +2');
+    expect(screen.container.textContent).toContain('Капо +2');
     screen.unmount();
 
     const sheet = render(SettingsSheet);

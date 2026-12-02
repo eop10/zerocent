@@ -817,6 +817,42 @@ select {
   font: 400 13px/1.5 var(--mono);
 }
 
+.chip:active,
+.icon-btn:active,
+.str:active,
+.listen:active,
+.btn:active,
+.seg button:active {
+  opacity: 0.72;
+  transform: scale(0.98);
+}
+
+@media (pointer: coarse) {
+  .chip,
+  .listen,
+  .btn,
+  .seg button {
+    min-height: 44px;
+  }
+  .icon-btn,
+  .str {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+@media (max-height: 560px) {
+  .tuner-col {
+    overflow-y: auto;
+  }
+  .note {
+    font-size: clamp(72px, 18vh, 142px);
+  }
+  :root[data-big-type='1'] .note {
+    font-size: clamp(88px, 20vh, 168px);
+  }
+}
+
 /* ================= движение и доступность ================= */
 @media (prefers-reduced-motion: reduce) {
   *,

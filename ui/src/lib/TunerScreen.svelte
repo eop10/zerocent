@@ -36,7 +36,7 @@
   const chipLabel = $derived(
     s.capo === 0
       ? baseChipLabel
-      : `${baseChipLabel} · Capo ${s.capo > 0 ? `+${s.capo}` : s.capo}`,
+      : `${baseChipLabel} · ${t(lang, 'capo_short')} ${s.capo > 0 ? `+${s.capo}` : s.capo}`,
   );
 
   let centsHistory = $state<number[]>([]);
@@ -184,15 +184,44 @@
       }
     });
   }
+  let liveText = $state('');
+  let lastLiveKey = '';
+  $effect(() => {
+    if (st.kind === 'intune' && st.noteMidi !== null) {
+      const key = `in:${st.noteMidi}`;
+      if (key !== lastLiveKey) {
+        lastLiveKey = key;
+        liveText = `${letter}${octave ?? ''} ${t(lang, 'in_tune')}`;
+      }
+    } else if (st.kind === 'tracking' && st.noteMidi !== null) {
+      const key = `tr:${st.noteMidi}`;
+      if (key !== lastLiveKey) {
+        lastLiveKey = key;
+        liveText = `${letter}${octave ?? ''}`;
+      }
+    } else if (st.kind === 'silent') {
+      lastLiveKey = '';
+      liveText = '';
+    }
+  });
 </script>
 
 <div class="tuner-col">
+  <span class="sr-only" aria-live="polite" aria-atomic="true">{liveText}</span>
   <div class="topbar">
-    <button class="chip" aria-label={t(lang, 'instrument_tuning')} onclick={() => openOverlay('instrument')}>
+    <button
+      class="chip"
+      aria-label={`${t(lang, 'instrument_tuning')}: ${chipLabel}`}
+      onclick={() => openOverlay('instrument')}
+    >
       <span class="k">{chipLabel}</span><span class="chev"></span>
     </button>
     <div class="top-right">
-      <button class="chip a4" aria-label={t(lang, 'reference')} onclick={() => openOverlay('reference')}>
+      <button
+        class="chip a4"
+        aria-label={`${t(lang, 'reference')}: A4 ${fmtHz(s.referenceHz, lang)} ${t(lang, 'hz')}`}
+        onclick={() => openOverlay('reference')}
+      >
         <span class="k">A4</span><span class="v">{fmtHz(s.referenceHz, lang)}</span><span class="k">{t(lang, 'hz')}</span>
       </button>
       <button class="icon-btn" aria-label={t(lang, 'settings')} onclick={() => openOverlay('settings')}>
@@ -339,6 +368,17 @@
 </div>
 
 <style>
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
   .bottom-left {
     display: flex;
     align-items: center;
