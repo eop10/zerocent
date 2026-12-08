@@ -1,6 +1,6 @@
 # Maintainer: Egor Prisaznyj <egorprisiazhniy@gmail.com>
 pkgname=zerocent-bin
-pkgver=0.3.5
+pkgver=0.3.6
 pkgrel=1
 pkgdesc="Offline multi-instrument string & chromatic tuner with custom tunings and adjustable A4"
 arch=('x86_64')
