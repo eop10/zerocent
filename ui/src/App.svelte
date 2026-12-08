@@ -12,10 +12,16 @@
   import TunerScreen from './lib/TunerScreen.svelte';
   import { t } from './lib/i18n';
   import { catalogError, loadCatalog } from './stores/catalog';
-  import { overlay, openOverlay } from './stores/overlay';
+  import { closeOverlay, overlay, openOverlay } from './stores/overlay';
   import { applySettingsToEngine, loadSettings, settings } from './stores/settings';
   import { loadPresets } from './stores/customs';
-  import { listening, startListening, stopListening, tuner } from './stores/tuner';
+  import {
+    isStartingListening,
+    listening,
+    startListening,
+    stopListening,
+    tuner,
+  } from './stores/tuner';
   import { hasMicPermission, onMenuSettings } from './ipc/commands';
 
   const s = $derived($settings);
@@ -51,12 +57,42 @@
     apply();
     mq.addEventListener('change', apply);
 
+    // Одна запись history на любой открытый оверлей: исключает гонку history.back()
+    // при переходе InstrumentSheet -> TuningEditor (Android Back работает стабильно).
+    let overlayHistoryPushed = false;
+    let closedByPop = false;
+    const onPopState = () => {
+      if (get(overlay) !== null) {
+        closedByPop = true;
+        overlayHistoryPushed = false;
+        closeOverlay();
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    const unsubOverlay = overlay.subscribe((cur) => {
+      if (cur !== null && !overlayHistoryPushed) {
+        try {
+          window.history.pushState({ zerocentSheet: true }, '');
+          overlayHistoryPushed = true;
+          closedByPop = false;
+        } catch {
+          // Игнорируем в средах без history API.
+        }
+      } else if (cur === null && overlayHistoryPushed) {
+        overlayHistoryPushed = false;
+        if (!closedByPop && window.history.state?.zerocentSheet) {
+          window.history.back();
+        }
+        closedByPop = false;
+      }
+    });
+
     // Жизненный цикл (7.1.4): onPause/hidden останавливает звук, onResume возобновляет.
-    // Не перезапускаем в цикле при отказе в микрофоне; при возврате из настроек — только если разрешение уже выдано.
+    // Учитываем и активный старт (isStartingListening), чтобы не запустить захват в фоне.
     let resumeOnVisible = false;
     const onVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
-        resumeOnVisible = get(listening);
+        resumeOnVisible = get(listening) || isStartingListening();
         if (resumeOnVisible) {
           void stopListening();
         }
@@ -78,6 +114,8 @@
 
     return () => {
       destroyed = true;
+      unsubOverlay();
+      window.removeEventListener('popstate', onPopState);
       mq.removeEventListener('change', apply);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       void stopListening();

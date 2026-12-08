@@ -127,10 +127,24 @@ pub fn get_settings(state: State<'_, AppState>) -> crate::bridge::SettingsDto {
     state.settings_dto()
 }
 
-/// Сохранение настроек: ошибки хранятся в логе, UI не роняют.
+/// Сохранение настроек: ошибки возвращаются в UI для показа предупреждения.
 #[tauri::command]
-pub fn save_settings(settings: crate::bridge::SettingsDto, state: State<'_, AppState>) {
-    state.save_settings_dto(settings);
+pub fn save_settings(
+    settings: crate::bridge::SettingsDto,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let lang = settings.language.clone();
+    state.save_settings_dto(settings)?;
+    #[cfg(desktop)]
+    if state.check_menu_language_changed(&lang) {
+        if let Err(e) = crate::menu::build(&app, &lang) {
+            log::warn!("не удалось обновить меню: {e}");
+        }
+    }
+    #[cfg(not(desktop))]
+    let _ = (app, lang);
+    Ok(())
 }
 
 /// Пользовательские строи из файла (5.6).
@@ -270,18 +284,29 @@ pub fn vibrate(app: AppHandle) -> Result<(), String> {
 }
 
 /// Сохранить экспортированные пользовательские строи в `zerocent-presets.json`
-/// в папке «Загрузки» (fallback — каталог данных приложения) и вернуть путь.
+/// в папке «Загрузки» (fallback — каталог данных приложения, в т.ч. при Scoped Storage
+/// на Android) и вернуть путь.
 #[tauri::command]
 pub fn export_presets_file(json: String, app: AppHandle) -> Result<String, String> {
-    let dir = app
-        .path()
-        .download_dir()
-        .or_else(|_| app.path().app_data_dir())
-        .map_err(|e| format!("папка загрузок недоступна: {e}"))?;
-    std::fs::create_dir_all(&dir).map_err(|e| format!("не удалось создать папку: {e}"))?;
-    let path = dir.join("zerocent-presets.json");
-    std::fs::write(&path, json).map_err(|e| format!("не удалось записать файл: {e}"))?;
-    Ok(path.display().to_string())
+    let candidates = [app.path().download_dir(), app.path().app_data_dir()];
+    let mut last_err = String::from("папка экспорта недоступна");
+    for candidate in candidates {
+        let Ok(dir) = candidate else {
+            continue;
+        };
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            last_err = format!("не удалось создать папку: {e}");
+            continue;
+        }
+        let path = dir.join("zerocent-presets.json");
+        match std::fs::write(&path, json.as_bytes()) {
+            Ok(()) => return Ok(path.display().to_string()),
+            Err(e) => {
+                last_err = format!("не удалось записать файл: {e}");
+            }
+        }
+    }
+    Err(last_err)
 }
 
 #[cfg(test)]

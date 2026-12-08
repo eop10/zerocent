@@ -38,7 +38,12 @@ let prevKind: TunerKind = 'silent';
 let lastVibrateAt = 0;
 let platformCache: Platform | null = null;
 let starting = false;
+let sessionSeq = 0;
 let audioCtx: AudioContext | null = null;
+
+export function isStartingListening(): boolean {
+  return starting;
+}
 
 /** Мягкий сигнал «в строе» через Web Audio API (без щелчков, офлайн). */
 function playInTuneSound(): void {
@@ -124,15 +129,19 @@ function refinePermissionError(): void {
 export async function startListening(): Promise<void> {
   if (starting) return;
   starting = true;
+  const mySession = ++sessionSeq;
   try {
     try {
       if (platformCache === null) {
         platformCache = await getPlatform();
+        if (mySession !== sessionSeq) return;
       }
       if (platformCache === 'android') {
         await requestMic();
+        if (mySession !== sessionSeq) return;
       }
     } catch (e) {
+      if (mySession !== sessionSeq) return;
       listening.set(false);
       const errState = audioErrorState(e);
       tuner.set(errState);
@@ -146,6 +155,7 @@ export async function startListening(): Promise<void> {
     const channel = new Channel<TunerState>();
     prevKind = 'silent';
     channel.onmessage = (state) => {
+      if (mySession !== sessionSeq) return;
       // Watchdog сдался (7.2.1): захват мёртв — кнопка возвращается в «Слушать».
       if (state.kind === 'error' || state.kind === 'nopermission') {
         listening.set(false);
@@ -166,10 +176,17 @@ export async function startListening(): Promise<void> {
           const locked = get(manualStrings);
           const tuning = get(currentTuning);
           if (locked.length > 0 && tuning) {
-            const currentIdx = locked[locked.length - 1];
-            if (currentIdx > 0) {
-              const nextIdx = currentIdx - 1;
-              void selectString([nextIdx], tuning.strings[nextIdx]);
+            const currentMidi = tuning.strings[locked[0]];
+            let nextIdx = Math.min(...locked) - 1;
+            while (nextIdx >= 0 && tuning.strings[nextIdx] === currentMidi) {
+              nextIdx -= 1;
+            }
+            if (nextIdx >= 0) {
+              const nextMidi = tuning.strings[nextIdx];
+              const nextIndices = tuning.strings
+                .map((m, j) => (m === nextMidi ? j : -1))
+                .filter((j) => j >= 0);
+              void selectString(nextIndices, nextMidi);
             } else {
               void selectString([], 0);
             }
@@ -186,9 +203,14 @@ export async function startListening(): Promise<void> {
     tuner.set({ ...SILENT });
     try {
       await ipcStart(channel);
+      if (mySession !== sessionSeq) {
+        void ipcStop().catch(() => {});
+        return;
+      }
       listening.set(true);
       void keepScreenOn(true);
     } catch (e) {
+      if (mySession !== sessionSeq) return;
       listening.set(false);
       const errState = audioErrorState(e);
       tuner.set(errState);
@@ -198,11 +220,14 @@ export async function startListening(): Promise<void> {
       void keepScreenOn(false);
     }
   } finally {
-    starting = false;
+    if (mySession === sessionSeq || starting) {
+      starting = false;
+    }
   }
 }
 
 export async function stopListening(): Promise<void> {
+  sessionSeq += 1;
   prevKind = 'silent';
   lastVibrateAt = 0;
   try {

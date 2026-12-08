@@ -51,7 +51,9 @@ import {
 } from '../src/stores/settings';
 import { loadPresets, deletePreset as removePreset } from '../src/stores/customs';
 import {
+  getPlatform,
   listening,
+  manualStrings,
   resetPlatformCache,
   resetVibrateThrottle,
   selectString,
@@ -762,6 +764,78 @@ describe('settings and presets survive restart (5.2–5.6)', () => {
       expect(get(listening)).toBe(true);
 
       vi.unstubAllGlobals();
+    });
+
+    it('autoAdvance handles unison string pairs cleanly', async () => {
+      let activeChannel: Channel<TunerState> | null = null;
+      vi.mocked(ipc.startListening).mockImplementationOnce(async (ch) => {
+        activeChannel = ch as Channel<TunerState>;
+      });
+      settings.set({
+        ...DEFAULT_SETTINGS,
+        instrumentId: 'balalaika',
+        tuningId: 'balalaika_prima',
+        autoAdvance: true,
+      });
+      await startListening();
+
+      // Стартуем со 2-й/верхней (индекс 2 = A4); переход должен выделить всю пару [0, 1] (E4+E4)
+      selectString([2], 69);
+      activeChannel!.onmessage!({
+        kind: 'intune',
+        f0: 440,
+        cents: 0,
+        clarity: 0.99,
+        db: -15,
+        noteMidi: 69,
+        targetHz: 440,
+        stringIndices: [2],
+      });
+      expect(get(manualStrings)).toEqual([0, 1]);
+      expect(ipc.selectString).toHaveBeenLastCalledWith(0);
+
+      // Попадание в строй на унисон-паре завершает цикл (возврат к авто, не залипание)
+      activeChannel!.onmessage!({
+        kind: 'tracking',
+        f0: 328,
+        cents: -8,
+        clarity: 0.95,
+        db: -15,
+        noteMidi: 64,
+        targetHz: 329.63,
+        stringIndices: [0, 1],
+      });
+      activeChannel!.onmessage!({
+        kind: 'intune',
+        f0: 329.63,
+        cents: 0,
+        clarity: 0.99,
+        db: -15,
+        noteMidi: 64,
+        targetHz: 329.63,
+        stringIndices: [0, 1],
+      });
+      expect(get(manualStrings)).toEqual([]);
+      expect(ipc.selectString).toHaveBeenLastCalledWith(null);
+      await stopListening();
+    });
+
+    it('stopListening cancels in-flight startListening', async () => {
+      await getPlatform();
+      let resolveStart!: () => void;
+      vi.mocked(ipc.startListening).mockImplementationOnce(
+        () =>
+          new Promise<void>((res) => {
+            resolveStart = res;
+          }),
+      );
+      const startPromise = startListening();
+      await Promise.resolve();
+      await stopListening();
+      resolveStart();
+      await startPromise;
+      expect(get(listening)).toBe(false);
+      expect(ipc.stopListening).toHaveBeenCalledTimes(2);
     });
   });
 });

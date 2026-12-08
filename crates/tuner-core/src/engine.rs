@@ -94,22 +94,30 @@ pub enum Temperament {
     JustFifths,
 }
 
-fn temperament_offset_cents(t: Temperament, len: usize, index: usize) -> f64 {
+fn temperament_offset_cents(t: Temperament, strings: &[u8], index: usize) -> f64 {
     match t {
         Temperament::Equal => 0.0,
         Temperament::Sweetened => {
             // Классическая мягкая компенсация: чуть ниже терция/вторая-третья струны
-            // и басы, чтобы аккорды по всему грифу звучали чище.
-            if len == 6 {
+            // и басы, чтобы аккорды по всему грифу звучали чище. Унисонные пары
+            // (напр. 3-струнная балалайка) не расстраиваем относительно друг друга.
+            if strings.len() == 6 {
                 [-2.0, -1.0, 0.0, -2.5, -1.0, 0.0][index]
-            } else if index + 3 == len {
+            } else if strings.len() == 7 {
+                [-2.0, -2.0, -1.0, 0.0, -2.5, -1.0, 0.0][index]
+            } else if strings.len() >= 4 && strings.get(strings.len() - 3) == strings.get(index) {
                 -2.0
             } else {
                 0.0
             }
         }
         Temperament::JustFifths => {
-            if len == 4 {
+            // Чистые квинты применяются только к строям из трёх квинт (7 полутонов):
+            // скрипка/альт/виолончель/мандолина/4-стр. домра/тенор-банджо.
+            // Квартовый бас и укулеле остаются в 12-TET.
+            let is_fifths =
+                strings.len() == 4 && strings.windows(2).all(|w| w[1].saturating_sub(w[0]) == 7);
+            if is_fifths {
                 [-3.9, -2.0, 0.0, 2.0][index]
             } else {
                 0.0
@@ -123,17 +131,17 @@ fn transpose_midi(midi: u8, capo: i8) -> u8 {
 }
 
 fn target_hz_for(
-    midi: u8,
+    strings: &[u8],
+    index: usize,
     capo: i8,
     temperament: Temperament,
-    len: usize,
-    index: usize,
     a4: f64,
-) -> (u8, f64) {
+) -> Option<(u8, f64)> {
+    let &midi = strings.get(index)?;
     let eff = transpose_midi(midi, capo);
     let base = note::hz(eff, a4);
-    let off = temperament_offset_cents(temperament, len, index);
-    (eff, base * 2f64.powf(off / 1200.0))
+    let off = temperament_offset_cents(temperament, strings, index);
+    Some((eff, base * 2f64.powf(off / 1200.0)))
 }
 
 /// Длительность удержания последнего показания при затухании струны по умолчанию (мс, #13).
@@ -277,13 +285,10 @@ impl StringMatcher {
         if tuning.strings.is_empty() {
             return self.chromatic(f0, a4);
         }
-        let len = tuning.strings.len();
-        let dev: Vec<f64> = tuning
-            .strings
-            .iter()
-            .enumerate()
-            .map(|(i, &m)| {
-                let (_, t) = target_hz_for(m, capo, temperament, len, i, a4);
+        let dev: Vec<f64> = (0..tuning.strings.len())
+            .map(|i| {
+                let (_, t) =
+                    target_hz_for(&tuning.strings, i, capo, temperament, a4).expect("i < len");
                 note::cents(f0, t).abs()
             })
             .collect();
@@ -322,8 +327,7 @@ impl StringMatcher {
         index: usize,
     ) -> Option<MatchOutcome> {
         let &midi = tuning.strings.get(index)?;
-        let (eff_midi, target) =
-            target_hz_for(midi, capo, temperament, tuning.strings.len(), index, a4);
+        let (eff_midi, target) = target_hz_for(&tuning.strings, index, capo, temperament, a4)?;
         Some(MatchOutcome {
             string_indices: tuning.string_indices(midi),
             note_midi: eff_midi,
@@ -392,15 +396,20 @@ impl TunerEngine {
     pub fn set_config(&mut self, config: EngineConfig) {
         let tuning_changed = self.config.tuning != config.tuning;
         let manual_changed = self.config.manual_string != config.manual_string;
+        let capo_changed = self.config.capo != config.capo;
+        let temperament_changed = self.config.temperament != config.temperament;
         let detector_changed = detector_config(&config, self.fs) != *self.detector.config();
         self.config = config;
-        self.samples_since_confident = 0;
         if tuning_changed {
             self.smoother.reset();
             self.matcher.reset();
             self.last = None;
         }
-        if tuning_changed || manual_changed {
+        if tuning_changed || manual_changed || capo_changed {
+            self.samples_since_confident = 0;
+            self.attack_blank_ms = 0.0;
+        }
+        if tuning_changed || manual_changed || capo_changed || temperament_changed {
             // Новая цель: удержание «в строе» начинается заново.
             self.intune_ms = 0.0;
         }
@@ -441,9 +450,14 @@ impl TunerEngine {
             _ => -180.0,
         };
 
-        // Подавление атаки: при резком скачке громкости (+6 дБ) на звучащей струне
+        // Подавление атаки: при резком скачке громкости (+6 дБ) на активно звучащей струне
         // пропускаем первые 65 мс транзиента, чтобы игла не подпрыгивала при каждом щипке.
-        if db - self.prev_db >= 6.0 && self.prev_db > -60.0 && self.last.is_some() {
+        // После паузы (samples_since_confident > 0) это новый щипок — старое показание не морозим.
+        if db - self.prev_db >= 6.0
+            && self.prev_db > -60.0
+            && self.last.is_some()
+            && self.samples_since_confident == 0
+        {
             self.attack_blank_ms = 65.0;
         }
         self.prev_db = db;
@@ -1204,5 +1218,65 @@ mod tests {
         // Если подаём точную 12-TET G3, при смещении -2.5 цента тюнер должен показать +2.5 цента выше.
         let o = matcher.match_f0(note::hz(55, 440.0), &cfg);
         assert!((o.cents - 2.5).abs() < 0.05, "cents = {}", o.cents);
+    }
+
+    #[test]
+    fn temperament_respects_unisons_and_fifths() {
+        let mut matcher = StringMatcher::default();
+        // Балалайка-прима (унисон E4+E4) в Sweetened не расстраивает первую E4 относительно второй.
+        let cfg_bal = EngineConfig {
+            temperament: Temperament::Sweetened,
+            manual_string: Some(0),
+            ..config(Some(balalaika()), 440.0)
+        };
+        let o0 = matcher.match_f0(note::hz(64, 440.0), &cfg_bal);
+        assert!(o0.cents.abs() < 1e-4, "balalaika E4 cents = {}", o0.cents);
+
+        // JustFifths применяется к скрипке (квинтовый строй), но не к 4-струнному басу (квартовый).
+        let reg = InstrumentRegistry::new();
+        let violin = reg.tuning("violin", "violin_std").unwrap().clone();
+        let bass4 = reg.tuning("bass", "bass4").unwrap().clone();
+
+        let o_v = matcher.match_f0(
+            note::hz(55, 440.0),
+            &EngineConfig {
+                temperament: Temperament::JustFifths,
+                manual_string: Some(0),
+                ..config(Some(violin), 440.0)
+            },
+        );
+        assert!(
+            (o_v.cents - 3.9).abs() < 0.05,
+            "violin G3 cents = {}",
+            o_v.cents
+        );
+
+        let o_b = matcher.match_f0(
+            note::hz(28, 440.0),
+            &EngineConfig {
+                temperament: Temperament::JustFifths,
+                manual_string: Some(0),
+                ..config(Some(bass4), 440.0)
+            },
+        );
+        assert!(o_b.cents.abs() < 1e-4, "bass4 E1 cents = {}", o_b.cents);
+    }
+
+    #[test]
+    fn fresh_pluck_after_silence_skips_attack_blanking_of_old_note() {
+        let mut e = engine(Some(guitar()), 440.0);
+        // Играем E2, затем >400 мс тихого фона (~−52 dBFS > −60 dBFS, но ниже порога гейта),
+        // чтобы фильтр сглаживания сбросился, но удержание self.last ещё не истекло.
+        run_frames(&mut e, note::hz(40, 440.0), 5);
+        let mut st_hold = None;
+        for _ in 0..20 {
+            let mut bg = sine(440.0, 0.003);
+            st_hold = Some(e.process_frame(&mut bg, FS));
+        }
+        assert_eq!(st_hold.unwrap().kind, TunerKind::Uncertain);
+
+        // Новый громкий щипок A2 (+6 дБ и выше) не морозит старый E2 на 65 мс, а сразу даёт A2.
+        let st_a2 = run_frames(&mut e, note::hz(45, 440.0), 1);
+        assert_eq!(st_a2.note_midi, Some(45));
     }
 }

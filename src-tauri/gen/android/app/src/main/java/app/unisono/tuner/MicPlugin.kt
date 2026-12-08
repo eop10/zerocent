@@ -81,16 +81,16 @@ class MicPlugin(private val activity: Activity) : Plugin(activity) {
         }
         if (v != null && v.hasVibrator()) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                val effect = VibrationEffect.createOneShot(50, VibrationEffect.DEFAULT_AMPLITUDE)
+                val effect = VibrationEffect.createOneShot(20L, VibrationEffect.DEFAULT_AMPLITUDE)
                 val attrs = VibrationAttributes.Builder()
-                    .setUsage(VibrationAttributes.USAGE_NOTIFICATION)
+                    .setUsage(VibrationAttributes.USAGE_TOUCH)
                     .build()
                 v.vibrate(effect, attrs)
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                v.vibrate(VibrationEffect.createOneShot(50, VibrationEffect.DEFAULT_AMPLITUDE))
+                v.vibrate(VibrationEffect.createOneShot(20L, VibrationEffect.DEFAULT_AMPLITUDE))
             } else {
                 @Suppress("DEPRECATION")
-                v.vibrate(50)
+                v.vibrate(20L)
             }
         }
         invoke.resolve()

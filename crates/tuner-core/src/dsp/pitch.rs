@@ -6,7 +6,7 @@
 
 use super::gate::{level_db, GateState, LevelGate};
 use super::nsdf::{energy_prefix, nsdf};
-use super::window::{tau_max, tau_min, F_MIN_HZ};
+use super::window::{scale_window_for_fs, tau_max, tau_min, F_MIN_HZ};
 use crate::music::{note, InstrumentRegistry, Tuning};
 
 /// Параметры детектора (4.2.1). Окно и границы τ — от фактического строя и fs.
@@ -43,20 +43,23 @@ impl DetectorConfig {
     /// Конфиг по активному строю: окно из `InstrumentRegistry::window_size`,
     /// `f_min` — фактическая нижняя цель при текущей опорной A4.
     pub fn for_tuning(tuning: &Tuning, a4: f64, fs: u32) -> Self {
-        let window = InstrumentRegistry::window_size(tuning) as usize;
+        let base_window = InstrumentRegistry::window_size(tuning) as usize;
+        let window = scale_window_for_fs(base_window, fs);
         let f_min = InstrumentRegistry::lowest_note(tuning)
             .map(|m| note::hz(m, a4) as f32)
             .unwrap_or(F_MIN_HZ);
         Self::new(window, fs, f_min)
     }
 
-    /// Конфиг хроматического режима: 4096, с «Низким диапазоном» — 16384.
+    /// Конфиг хроматического режима: 4096, с «Низким диапазоном» — 16384
+    /// (масштабируется при `fs > 50 кГц`).
     ///
     /// Внимание: при 4096 и `f_min = 30` детектор формально ищет 30 Гц, но
     /// точность ±3 цента в 30–65 Гц не гарантируется (мало периодов в окне,
     /// 4.2.2–4.2.3). Для низких нот хроматики нужен «Низкий диапазон» (16384).
     pub fn for_chromatic(low_range: bool, fs: u32) -> Self {
-        let window = InstrumentRegistry::chromatic_window(low_range) as usize;
+        let base_window = InstrumentRegistry::chromatic_window(low_range) as usize;
+        let window = scale_window_for_fs(base_window, fs);
         Self::new(window, fs, F_MIN_HZ)
     }
 }
@@ -186,19 +189,19 @@ impl PitchDetector {
         let mut clarity = self.nsdf[peak].min(1.0);
 
         // 7. Октавная коррекция (4.3.4): перегруз и низкие струны.
-        if clarity < 0.75 {
-            let t2 = 2.0 * tau;
-            let c2 = self.clarity_at(t2);
-            if t2 <= self.config.tau_max as f32 && c2 >= 0.85 {
-                f0 = fs as f32 / t2;
-                clarity = c2;
-            } else {
-                let th = tau / 2.0;
-                let ch = self.clarity_at(th);
-                if th >= self.config.tau_min as f32 && ch >= 0.90 {
-                    f0 = fs as f32 / th;
-                    clarity = ch;
-                }
+        // Если пик имеет заметный провал (< 0.88), а период 2τ ощутимо периодичнее,
+        // поднимаемся в нижнюю октаву; при более низкой ясности проверяем и τ/2.
+        let t2 = 2.0 * tau;
+        let c2 = self.clarity_at(t2);
+        if clarity < 0.88 && t2 <= self.config.tau_max as f32 && c2 >= 0.85 && c2 > clarity + 0.04 {
+            f0 = fs as f32 / t2;
+            clarity = c2;
+        } else if clarity < 0.75 {
+            let th = tau / 2.0;
+            let ch = self.clarity_at(th);
+            if th >= self.config.tau_min as f32 && ch >= 0.90 {
+                f0 = fs as f32 / th;
+                clarity = ch;
             }
         }
 

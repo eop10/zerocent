@@ -30,37 +30,60 @@
   const blocks = Array.from({ length: COUNT }, (_, i) => i - 1);
 
   let phase = $state(0);
+  let currentSpeed = 0;
   let raf = 0;
   let last = 0;
   const reduce =
     typeof window !== 'undefined' &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+  function stepStrobe(now: number) {
+    if (currentSpeed === 0) {
+      raf = 0;
+      return;
+    }
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    phase = (((phase + currentSpeed * dt) % PERIOD) + PERIOD) % PERIOD;
+    raf = requestAnimationFrame(stepStrobe);
+  }
+
   $effect(() => {
     const active = showNeedle && !dim && cents !== null;
     const c = Math.max(-50, Math.min(50, cents ?? 0));
     if (!active) {
+      currentSpeed = 0;
+      if (raf) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+      }
       return;
     }
     if (reduce) {
+      currentSpeed = 0;
+      if (raf) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+      }
       phase = ((c * 0.4) % PERIOD + PERIOD) % PERIOD;
       return;
     }
-    const speed = inTune && Math.abs(c) <= 0.4 ? 0 : c * 8;
-    if (speed === 0) {
+    currentSpeed = inTune && Math.abs(c) <= 0.4 ? 0 : c * 8;
+    if (currentSpeed === 0) {
+      if (raf) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+      }
       return;
     }
-    last = performance.now();
-    const step = (now: number) => {
-      const dt = Math.min(0.05, (now - last) / 1000);
-      last = now;
-      phase = (((phase + speed * dt) % PERIOD) + PERIOD) % PERIOD;
-      raf = requestAnimationFrame(step);
-    };
-    raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
+    if (!raf) {
+      last = performance.now();
+      raf = requestAnimationFrame(stepStrobe);
+    }
   });
-  onDestroy(() => cancelAnimationFrame(raf));
+  onDestroy(() => {
+    if (raf) cancelAnimationFrame(raf);
+  });
 
   const op = $derived(dim || !showNeedle ? 0.35 : 1);
   const now = $derived(Math.round(Math.max(-50, Math.min(50, cents ?? 0))));

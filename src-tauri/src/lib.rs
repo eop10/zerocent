@@ -71,22 +71,30 @@ pub fn run() {
             }
         })
         .setup(|app| {
-            // Нативное меню (6.7): до запуска окна, ошибки не критичны.
-            #[cfg(desktop)]
-            if let Err(e) = menu::build(app.handle()) {
-                log::warn!("меню не собрано: {e}");
-            }
             // Каталог конфигурации: настройки и пресеты переживают перезапуск (5.2).
+            let mut initial_lang = String::from("ru");
             match app.path().app_config_dir() {
                 Ok(dir) => {
                     let state = app.state::<bridge::AppState>();
                     match tuner_storage::Store::open(&dir) {
-                        Ok(store) => state.set_store(store),
+                        Ok(store) => {
+                            initial_lang = state.set_store(store);
+                        }
                         Err(e) => log::warn!("хранилище недоступно: {e}"),
                     }
                 }
                 Err(e) => log::warn!("каталог конфигурации недоступен: {e}"),
             }
+            // Нативное меню (6.7): после загрузки языка из настроек, ошибки не критичны.
+            #[cfg(desktop)]
+            {
+                if let Err(e) = menu::build(app.handle(), &initial_lang) {
+                    log::warn!("меню не собрано: {e}");
+                }
+                menu::attach_handler(app.handle());
+            }
+            #[cfg(not(desktop))]
+            let _ = initial_lang;
             if cfg!(debug_assertions) {
                 app.handle().plugin(
                     tauri_plugin_log::Builder::default()

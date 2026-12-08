@@ -11,12 +11,14 @@
     dim = false,
     inTune = false,
     showNeedle = true,
+    toleranceCents = 3,
     lang,
   }: {
     cents: number | null;
     dim?: boolean;
     inTune?: boolean;
     showNeedle?: boolean;
+    toleranceCents?: number;
     lang: Language;
   } = $props();
 
@@ -42,6 +44,7 @@
   ];
 
   let needle = $state(0);
+  let targetNeedle = 0;
   let velocity = 0;
   let raf = 0;
   let last = 0;
@@ -49,29 +52,40 @@
     typeof window !== 'undefined' &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+  function stepNeedle(now: number) {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    velocity += (targetNeedle - needle) * 170 * dt;
+    velocity *= Math.exp(-22 * dt);
+    needle += velocity * dt;
+    if (Math.abs(targetNeedle - needle) > 0.01 || Math.abs(velocity) > 0.01) {
+      raf = requestAnimationFrame(stepNeedle);
+    } else {
+      needle = targetNeedle;
+      velocity = 0;
+      raf = 0;
+    }
+  }
+
   $effect(() => {
-    const target = Math.max(-50, Math.min(50, cents ?? 0));
+    targetNeedle = Math.max(-50, Math.min(50, cents ?? 0));
     if (reduce) {
-      needle = target;
+      if (raf) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+      }
+      needle = targetNeedle;
+      velocity = 0;
       return;
     }
-    last = performance.now();
-    const step = (now: number) => {
-      const dt = Math.min(0.05, (now - last) / 1000);
-      last = now;
-      velocity += (target - needle) * 170 * dt;
-      velocity *= Math.exp(-22 * dt);
-      needle += velocity * dt;
-      if (Math.abs(target - needle) > 0.01 || Math.abs(velocity) > 0.01) {
-        raf = requestAnimationFrame(step);
-      } else {
-        needle = target;
-      }
-    };
-    raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
+    if (!raf && (Math.abs(targetNeedle - needle) > 0.01 || Math.abs(velocity) > 0.01)) {
+      last = performance.now();
+      raf = requestAnimationFrame(stepNeedle);
+    }
   });
-  onDestroy(() => cancelAnimationFrame(raf));
+  onDestroy(() => {
+    if (raf) cancelAnimationFrame(raf);
+  });
 
   const op = $derived(dim ? 0.35 : 1);
   const nx = $derived(x(Math.max(-50, Math.min(50, needle))));
@@ -129,7 +143,7 @@
   <text x={PAD} y={BASE + 34} font-size="8.5" fill="var(--muted)" letter-spacing=".12em" opacity={op} font-family="var(--mono)">{t(lang, 'gauge_flat')}</text>
   <text x={W - PAD} y={BASE + 34} font-size="8.5" fill="var(--muted)" letter-spacing=".12em" text-anchor="end" opacity={op} font-family="var(--mono)">{t(lang, 'gauge_sharp')}</text>
   <line x1={x(0)} y1={BASE - 20} x2={x(0)} y2={BASE + 8} stroke="var(--brass)" stroke-width="1" opacity={dim ? 0.25 : inTune ? 0.9 : 0.4} />
-  {#each [-3, 3] as v}
+  {#each [-toleranceCents, toleranceCents] as v}
     <line x1={x(v)} y1={BASE - 18} x2={x(v)} y2={BASE - 10} stroke="var(--brass)" stroke-width="1" opacity={dim ? 0.2 : 0.45} />
   {/each}
   {#if showNeedle}

@@ -58,7 +58,7 @@
       const idx = $manualStrings[$manualStrings.length - 1];
       const midi = tun.strings[idx];
       if (midi !== undefined) {
-        const off = temperamentOffsetCents(s.temperament, tun.strings.length, idx);
+        const off = temperamentOffsetCents(s.temperament, tun.strings, idx);
         return targetHzForNote(midi, s.referenceHz, s.capo, off);
       }
     }
@@ -68,25 +68,54 @@
 
   let intonationOpen = $state(false);
   let openMidi = $state<number | null>(null);
+  let openTargetHz = $state<number | null>(null);
   let openCents = $state<number | null>(null);
   let fret12Cents = $state<number | null>(null);
+  let fret12Locked = $state(false);
 
   function resetIntonation() {
     openMidi = null;
+    openTargetHz = null;
     openCents = null;
     fret12Cents = null;
+    fret12Locked = false;
   }
+
+  let lastIntonationKey = '';
+  $effect(() => {
+    const key = `${s.instrumentId}:${tun?.id ?? ''}`;
+    if (key !== lastIntonationKey) {
+      lastIntonationKey = key;
+      if (untrack(() => intonationOpen)) {
+        resetIntonation();
+      }
+    }
+  });
 
   $effect(() => {
     if (!intonationOpen) return;
     if ((st.kind === 'tracking' || st.kind === 'intune') && st.cents !== null && st.noteMidi !== null) {
       const curOpenCents = untrack(() => openCents);
       const curOpenMidi = untrack(() => openMidi);
+      const curOpenTargetHz = untrack(() => openTargetHz);
       if (curOpenCents === null && st.kind === 'intune') {
         openCents = st.cents;
         openMidi = st.noteMidi;
-      } else if (curOpenCents !== null && curOpenMidi !== null && st.f0 !== null) {
-        const expected12Hz = targetHzForNote(curOpenMidi + 12, s.referenceHz, 0);
+        openTargetHz = st.targetHz;
+        // Снимаем ручную блокировку струны, иначе 12-й лад (+1200 центов) будет отброшен как чужая нота.
+        if (untrack(() => $manualStrings.length > 0)) {
+          selectString([], 0);
+        }
+      } else if (
+        curOpenCents !== null &&
+        curOpenMidi !== null &&
+        !untrack(() => fret12Locked) &&
+        st.f0 !== null
+      ) {
+        const expected12Hz =
+          curOpenTargetHz !== null
+            ? curOpenTargetHz * 2
+            : targetHzForNote(curOpenMidi + 12, s.referenceHz, 0);
         const centsFrom12 = 1200 * Math.log2(st.f0 / expected12Hz);
         if (Math.abs(centsFrom12) <= 60) {
           fret12Cents = Math.round(centsFrom12 * 10) / 10;
@@ -135,7 +164,7 @@
   function onKeyDown(e: KeyboardEvent): void {
     const target = e.target as HTMLElement | null;
     const inField = target !== null && /^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName);
-    if (inField) return;
+    if (inField || e.metaKey || e.ctrlKey || e.altKey) return;
     const sheetOpen = get(overlay) !== null;
 
     if (e.code === 'Space' || e.key === ' ') {
@@ -186,7 +215,12 @@
   }
   let displayCents = $state<number | null>(null);
   let lastCentsAt = 0;
+  let trailingCentsTimer: ReturnType<typeof setTimeout> | null = null;
   $effect(() => {
+    if (trailingCentsTimer !== null) {
+      clearTimeout(trailingCentsTimer);
+      trailingCentsTimer = null;
+    }
     if (st.kind === 'uncertain' || st.cents === null || idle) {
       if (untrack(() => displayCents !== null)) {
         displayCents = null;
@@ -194,17 +228,31 @@
       lastCentsAt = 0;
       return;
     }
+    const nextCents = st.cents;
     const now = performance.now();
     const prev = untrack(() => displayCents);
+    const elapsed = now - lastCentsAt;
     if (
       prev === null ||
       st.kind === 'intune' ||
-      Math.abs(st.cents - prev) >= 3 ||
-      now - lastCentsAt >= 90
+      Math.abs(nextCents - prev) >= 3 ||
+      elapsed >= 90
     ) {
-      displayCents = st.cents;
+      displayCents = nextCents;
       lastCentsAt = now;
+    } else {
+      trailingCentsTimer = setTimeout(() => {
+        trailingCentsTimer = null;
+        displayCents = nextCents;
+        lastCentsAt = performance.now();
+      }, 90 - elapsed);
     }
+    return () => {
+      if (trailingCentsTimer !== null) {
+        clearTimeout(trailingCentsTimer);
+        trailingCentsTimer = null;
+      }
+    };
   });
 
   let liveText = $state('');
@@ -299,6 +347,7 @@
           dim={st.kind === 'uncertain'}
           {inTune}
           showNeedle={st.kind !== 'silent'}
+          toleranceCents={s.toleranceCents}
           {lang}
         />
       {/if}
@@ -335,15 +384,23 @@
             onclick={() => {
               openCents = st.cents;
               openMidi = st.noteMidi;
+              openTargetHz = st.targetHz;
+              if ($manualStrings.length > 0) {
+                selectString([], 0);
+              }
             }}
           >{t(lang, 'save')}</button>
-        {:else if openCents !== null && openMidi !== null && fret12Cents === null && (st.kind === 'tracking' || st.kind === 'intune') && st.f0 !== null}
+        {:else if openCents !== null && openMidi !== null && !fret12Locked && (st.kind === 'tracking' || st.kind === 'intune') && st.f0 !== null}
           <button
             class="listen"
             onclick={() => {
               if (st.f0 !== null && openMidi !== null) {
-                const expected12Hz = targetHzForNote(openMidi + 12, s.referenceHz, 0);
+                const expected12Hz =
+                  openTargetHz !== null
+                    ? openTargetHz * 2
+                    : targetHzForNote(openMidi + 12, s.referenceHz, 0);
                 fret12Cents = Math.round(1200 * Math.log2(st.f0 / expected12Hz) * 10) / 10;
+                fret12Locked = true;
               }
             }}
           >12</button>
@@ -415,12 +472,12 @@
     gap: 8px;
     padding: 6px 12px;
     border-radius: 10px;
-    background: var(--surface-2, rgba(128, 128, 128, 0.1));
+    background: var(--panel2);
     font-size: 13px;
-    color: var(--ink-2);
+    color: var(--muted);
   }
   .intonation-hint {
     font-weight: 500;
-    color: var(--ink-1);
+    color: var(--text);
   }
 </style>

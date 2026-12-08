@@ -35,8 +35,10 @@ fn now_ms() -> u64 {
 pub struct AppState {
     engine: Arc<Mutex<TunerEngine>>,
     capture: Mutex<Option<Arc<SupervisedCapture<PlatformSource>>>>,
+    capture_gen: AtomicU64,
     store: Mutex<Option<tuner_storage::Store>>,
     input_device: Arc<Mutex<Option<String>>>,
+    menu_language: Mutex<String>,
 }
 
 /// DTO строя для команды `select_tuning`: UI присылает объект каталога
@@ -88,27 +90,43 @@ impl AppState {
         Self {
             engine: Arc::new(Mutex::new(engine)),
             capture: Mutex::new(None),
+            capture_gen: AtomicU64::new(0),
             store: Mutex::new(None),
             input_device: Arc::new(Mutex::new(None)),
+            menu_language: Mutex::new("ru".into()),
         }
     }
 
     /// Подключает хранилище (вызывается из setup, когда известен каталог).
-    pub fn set_store(&self, store: tuner_storage::Store) {
+    pub fn set_store(&self, store: tuner_storage::Store) -> String {
         let settings = store.load_settings();
+        let lang = match settings.language {
+            tuner_storage::Language::En => "en".to_string(),
+            _ => "ru".to_string(),
+        };
         *self.input_device.lock().expect("input_device") = settings.input_device;
+        *self.menu_language.lock().expect("menu_language") = lang.clone();
         *self.store.lock().expect("store") = Some(store);
+        lang
     }
 
     /// Запускает захват под наблюдением (7.2.1): кольцо → cpal → анализатор
     /// → `sink`; тишина дольше секунды или ошибка потока — переоткрытие.
     /// Повторный вызов переоткрывает микрофон (смена разрешения — 4.7).
+    ///
+    /// Мьютекс `capture` не удерживается во время `SupervisedCapture::spawn`
+    /// (где может открыться системный TCC-диалог), чтобы `stop()` при закрытии
+    /// окна не блокировался.
     pub fn start_capture(&self, sink: StateSink) -> Result<(), AudioError> {
-        let mut slot = self.capture.lock().expect("capture");
-        // Предыдущая сессия, если была, останавливается полностью.
-        if let Some(previous) = slot.take() {
+        let (my_gen, previous) = {
+            let mut slot = self.capture.lock().expect("capture");
+            let gen = self.capture_gen.fetch_add(1, Ordering::AcqRel) + 1;
+            (gen, slot.take())
+        };
+        if let Some(previous) = previous {
             previous.stop();
         }
+
         #[cfg(not(target_os = "android"))]
         let make_source: tuner_audio::watchdog::SourceFactory<PlatformSource> = {
             let slot = Arc::clone(&self.input_device);
@@ -124,6 +142,13 @@ impl AppState {
             sink,
             WatchdogConfig::default(),
         )?;
+
+        let mut slot = self.capture.lock().expect("capture");
+        if self.capture_gen.load(Ordering::Acquire) != my_gen {
+            drop(slot);
+            capture.stop();
+            return Ok(());
+        }
         *slot = Some(capture);
         Ok(())
     }
@@ -131,7 +156,12 @@ impl AppState {
     /// Останавливает захват: источник, анализатор, наблюдатель
     /// (3.6: окно отдельно от аудио; закрытие окна зовёт то же).
     pub fn stop(&self) {
-        if let Some(capture) = self.capture.lock().expect("capture").take() {
+        let prev = {
+            let mut slot = self.capture.lock().expect("capture");
+            self.capture_gen.fetch_add(1, Ordering::AcqRel);
+            slot.take()
+        };
+        if let Some(capture) = prev {
             capture.stop();
         }
     }
@@ -396,16 +426,30 @@ impl AppState {
         }
     }
 
-    /// Сохранение настроек: ошибки логируются, не роняют приложение.
-    pub fn save_settings_dto(&self, dto: SettingsDto) {
+    /// Сохранение настроек: ошибки логируются и возвращаются UI для баннера.
+    pub fn save_settings_dto(&self, dto: SettingsDto) -> Result<(), String> {
         *self.input_device.lock().expect("input_device") = dto.input_device.clone();
         let store = self.store.lock().expect("store");
         let Some(store) = store.as_ref() else {
             log::warn!("хранилище недоступно: настройки не сохранены");
-            return;
+            return Ok(());
         };
         if let Err(e) = store.save_settings(&dto.into()) {
             log::warn!("настройки не сохранены: {e}");
+            return Err(e.to_string());
+        }
+        Ok(())
+    }
+
+    /// Возвращает `true`, если язык нативного меню изменился и меню нужно пересобрать.
+    pub fn check_menu_language_changed(&self, lang: &str) -> bool {
+        let normalized = if lang == "en" { "en" } else { "ru" };
+        let mut slot = self.menu_language.lock().expect("menu_language");
+        if *slot == normalized {
+            false
+        } else {
+            *slot = normalized.to_string();
+            true
         }
     }
 
@@ -599,7 +643,7 @@ mod tests {
         dto.big_type = true;
         dto.onboarding_done = true;
         dto.input_device = Some("AirPods".into());
-        state.save_settings_dto(dto.clone());
+        assert!(state.save_settings_dto(dto.clone()).is_ok());
         assert_eq!(state.settings_dto(), dto, "файл переживает запись и чтение");
         assert_eq!(state.input_device().as_deref(), Some("AirPods"));
 
@@ -642,7 +686,7 @@ mod tests {
             state.settings_dto(),
             SettingsDto::from(tuner_storage::Settings::default())
         );
-        state.save_settings_dto(state.settings_dto());
+        assert!(state.save_settings_dto(state.settings_dto()).is_ok());
         assert!(state.presets_dto().is_empty());
         state.save_preset_dto(PresetDto {
             id: "custom.x".into(),
@@ -652,5 +696,19 @@ mod tests {
         });
         state.delete_preset("custom.x");
         assert!(state.presets_dto().is_empty());
+    }
+
+    #[test]
+    fn save_settings_dto_propagates_newer_schema_error() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(
+            dir.path().join("settings.json"),
+            r#"{"schema_version":99,"reference_hz":440.0}"#,
+        )
+        .unwrap();
+        let state = AppState::new();
+        state.set_store(tuner_storage::Store::open(dir.path()).expect("store"));
+        let res = state.save_settings_dto(state.settings_dto());
+        assert!(res.is_err());
     }
 }

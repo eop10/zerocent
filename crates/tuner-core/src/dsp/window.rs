@@ -4,8 +4,18 @@
 //! (`music::InstrumentRegistry::window_size`, ADR-006/ADR-009); здесь —
 //! пересчёт границ τ от фактической частоты дискретизации и цели.
 
-/// Допустимые окна анализа (отсчёты).
+/// Допустимые базовые окна анализа (отсчёты при 44,1/48 кГц).
 pub const WINDOWS: [u32; 3] = [4096, 8192, 16384];
+
+/// Масштабирует базовое окно (для 44,1/48 кГц) под высокие частоты дискретизации
+/// (например, 88,2/96 кГц → ×2, 176,4/192 кГц → ×4), сохраняя длительность окна в мс.
+pub fn scale_window_for_fs(base_window: usize, fs: u32) -> usize {
+    if fs <= 50_000 {
+        return base_window;
+    }
+    let mult = ((f64::from(fs) / 48_000.0).ceil() as usize).next_power_of_two();
+    base_window.saturating_mul(mult)
+}
 
 /// Верхняя граница диапазона определения (Гц), ФТ-02.
 pub const F_MAX_HZ: f32 = 1400.0;
@@ -60,5 +70,16 @@ mod tests {
         // 44,1 кГц: все границы пересчитываются, не фиксированы в семплах (4.7).
         assert_eq!(tau_max(44_100, 82.41, 4096), 569);
         assert!(tau_max(44_100, 30.87, 16384) < tau_max(48_000, 30.87, 16384));
+    }
+
+    #[test]
+    fn high_sample_rates_scale_window() {
+        assert_eq!(scale_window_for_fs(4096, 48_000), 4096);
+        assert_eq!(scale_window_for_fs(4096, 96_000), 8192);
+        assert_eq!(scale_window_for_fs(4096, 192_000), 16384);
+        // При 192 кГц и окне 16384 E2 (82,41 Гц) укладывается в τ_max.
+        let w = scale_window_for_fs(4096, 192_000);
+        let t = tau_max(192_000, 82.41, w);
+        assert!(t >= (192_000.0 / 82.41) as usize, "tau_max = {t}");
     }
 }

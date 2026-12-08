@@ -24,7 +24,7 @@ import {
 import { catalog, tuningsByInstrument, tuningsFor } from './catalog';
 import { customs } from './customs';
 
-import { manualStrings } from './tuner';
+import { listening, manualStrings, startListening, stopListening } from './tuner';
 export { getPlatform } from './tuner';
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -74,20 +74,32 @@ let hydrated = false;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 export const settingsSaveError = writable<boolean>(false);
 
+async function persistNow(): Promise<void> {
+  if (saveTimer !== null) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  try {
+    await ipcSaveSettings(get(settings));
+    settingsSaveError.set(false);
+  } catch (e) {
+    console.error('saveSettings failed:', e);
+    settingsSaveError.set(true);
+  }
+}
+
 function scheduleSave(): void {
   if (!hydrated) return; // первичное наполнение из файла назад не пишем
   if (saveTimer !== null) clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     saveTimer = null;
-    void ipcSaveSettings(get(settings))
-      .then(() => {
-        settingsSaveError.set(false);
-      })
-      .catch((e) => {
-        console.error('saveSettings failed:', e);
-        settingsSaveError.set(true);
-      });
+    void persistNow();
   }, 300);
+}
+
+/** Немедленно сохранить текущие настройки на диск (отменяя отложенный таймер). */
+export async function flushSettingsSave(): Promise<void> {
+  await persistNow();
 }
 
 /** Загрузка сохранённых настроек (старт приложения, после loadCatalog). */
@@ -212,6 +224,7 @@ export function updateSetting<K extends keyof Settings>(key: K, value: Settings[
 }
 
 export function resetSettings(): void {
+  const hadCustomDevice = get(settings).inputDevice !== null;
   lastTuning.clear();
   settings.set({ ...DEFAULT_SETTINGS });
   scheduleSave();
@@ -230,6 +243,9 @@ export function resetSettings(): void {
   void ipcSetInputDevice(null);
   manualStrings.set([]);
   void ipcSelectString(null);
+  if (hadCustomDevice && get(listening)) {
+    void stopListening().then(() => startListening());
+  }
 }
 
 export function customPresetsFor(instrumentId: string): Tuning[] {

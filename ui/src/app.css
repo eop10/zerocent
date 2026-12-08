@@ -739,9 +739,11 @@ select {
   min-height: 44px;
   font: 400 14px/1 var(--flex);
 }
+.err,
 .field .err {
   font: 400 12px/1.4 var(--flex);
   color: var(--red);
+  margin-top: 6px;
 }
 .string-edit-row {
   display: flex;

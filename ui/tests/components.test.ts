@@ -474,4 +474,22 @@ describe('capo, temperament, autoAdvance UI', () => {
     await fireEvent.click(autoAdv);
     expect(get(settings).autoAdvance).toBe(true);
   });
+
+  it('ignores hotkeys when modifier keys are held', async () => {
+    render(TunerScreen);
+    await tick();
+    const beforeHz = get(settings).referenceHz;
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { code: 'Digit1', metaKey: true, bubbles: true, cancelable: true }),
+    );
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { code: 'ArrowUp', ctrlKey: true, bubbles: true, cancelable: true }),
+    );
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { code: 'Space', altKey: true, bubbles: true, cancelable: true }),
+    );
+    expect(ipc.selectString).not.toHaveBeenCalled();
+    expect(get(settings).referenceHz).toBe(beforeHz);
+    expect(ipc.startListening).not.toHaveBeenCalled();
+  });
 });

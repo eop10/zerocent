@@ -4,6 +4,7 @@
   import { t } from '../lib/i18n';
   import type { GateDb, Language, Notation, Settings, Temperament, Theme, Tolerance } from '../lib/types';
   import {
+    flushSettingsSave,
     getPlatform,
     resetSettings,
     settings,
@@ -12,7 +13,7 @@
   } from '../stores/settings';
   import { listening, startListening, stopListening } from '../stores/tuner';
   import { closeOverlay } from '../stores/overlay';
-  import { getInputDevices, saveSettings, setInputDevice } from '../ipc/commands';
+  import { getInputDevices } from '../ipc/commands';
   import { get } from 'svelte/store';
   import { onDestroy, onMount } from 'svelte';
   import { getVersion } from '@tauri-apps/api/app';
@@ -83,12 +84,12 @@
     const val = e.currentTarget.value;
     const newDevice = val.trim() === '' ? null : val;
     set('inputDevice', newDevice);
-    await setInputDevice(newDevice);
-    await saveSettings(get(settings));
+    const save = flushSettingsSave();
     if (get(listening)) {
       await stopListening();
       await startListening();
     }
+    await save;
   }
 </script>
 

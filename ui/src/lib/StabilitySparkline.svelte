@@ -43,8 +43,8 @@
     y={bandTop}
     width={W}
     height={bandHeight}
-    fill="var(--intune)"
-    opacity="0.1"
+    fill="var(--brass)"
+    opacity="0.14"
     rx="2"
   />
   <line
@@ -52,14 +52,15 @@
     y1={H / 2}
     x2={W}
     y2={H / 2}
-    stroke="var(--hairline)"
+    stroke="var(--line2)"
     stroke-width="1"
     stroke-dasharray="2 3"
   />
   {#if points}
     <polyline
       fill="none"
-      stroke="var(--ink-2)"
+      stroke="var(--text)"
+      stroke-opacity="0.85"
       stroke-width="1.5"
       stroke-linecap="round"
       stroke-linejoin="round"

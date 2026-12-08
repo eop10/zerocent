@@ -15,15 +15,26 @@ let resumeMicOnStop = false;
 
 export function temperamentOffsetCents(
   temperament: Temperament,
-  len: number,
+  stringsOrLen: number[] | number,
   index: number,
 ): number {
+  const strings = Array.isArray(stringsOrLen) ? stringsOrLen : null;
+  const len = Array.isArray(stringsOrLen) ? stringsOrLen.length : stringsOrLen;
   if (temperament === 'sweetened') {
     if (len === 6) return [-2.0, -1.0, 0.0, -2.5, -1.0, 0.0][index] ?? 0;
-    if (index + 3 === len) return -2.0;
+    if (len === 7) return [-2.0, -2.0, -1.0, 0.0, -2.5, -1.0, 0.0][index] ?? 0;
+    if (len >= 4) {
+      if (strings) {
+        return strings[len - 3] === strings[index] ? -2.0 : 0;
+      }
+      if (index + 3 === len) return -2.0;
+    }
     return 0;
   }
   if (temperament === 'just_fifths' && len === 4) {
+    if (strings && !strings.every((m, i) => i === 0 || m - strings[i - 1] === 7)) {
+      return 0;
+    }
     return [-3.9, -2.0, 0.0, 2.0][index] ?? 0;
   }
   return 0;

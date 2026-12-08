@@ -13,8 +13,8 @@ use std::time::Duration;
 
 use tuner_core::engine::{TunerEngine, TunerState, HOP};
 
-/// Ёмкость ring buffer: ~1 с при 48 кГц (3.6).
-pub const RING_CAPACITY: usize = 48_000;
+/// Ёмкость ring buffer: ~2 с при 48 кГц / ~1 с при 96 кГц (3.6).
+pub const RING_CAPACITY: usize = 96_000;
 
 /// Ошибки аудио-слоя (3.6, 7.2.1): значения, не паники. Доходят до bridge
 /// и дальше в UI как состояния `Error`/`NoPermission`, а не как крах.
@@ -84,9 +84,10 @@ pub fn spawn_analyzer(
         .name("zerocent-analyzer".into())
         .spawn(move || {
             // Сырая история (перекрывающиеся окна) и копия для детектора.
-            let mut buffer: Vec<f32> = Vec::with_capacity(16_384);
-            let mut scratch: Vec<f32> = Vec::with_capacity(16_384);
             let mut window = engine.lock().map(|e| e.window()).unwrap_or(4096);
+            let cap = window.max(16_384);
+            let mut buffer: Vec<f32> = Vec::with_capacity(cap);
+            let mut scratch: Vec<f32> = Vec::with_capacity(cap);
             loop {
                 // Наполняем буфер до текущего окна.
                 while buffer.len() < window {

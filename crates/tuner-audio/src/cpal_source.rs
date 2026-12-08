@@ -247,15 +247,18 @@ fn open_stream(
         .default_input_config()
         .map_err(|e| config_error(&e.to_string()))?;
 
-    let (mut config, channels) = match device.supported_input_configs() {
+    let (mut config, channels, sample_format) = match device.supported_input_configs() {
         Ok(ranges) => {
-            let mono_48k = ranges.into_iter().any(|r| {
-                r.channels() == 1
-                    && r.sample_format() == cpal::SampleFormat::F32
-                    && r.min_sample_rate().0 <= 48_000
-                    && r.max_sample_rate().0 >= 48_000
-            });
-            if mono_48k {
+            let list: Vec<_> = ranges.collect();
+            let supports_48k_f32 = |ch: u16| {
+                list.iter().any(|r| {
+                    r.channels() == ch
+                        && r.sample_format() == cpal::SampleFormat::F32
+                        && r.min_sample_rate().0 <= 48_000
+                        && r.max_sample_rate().0 >= 48_000
+                })
+            };
+            if supports_48k_f32(1) {
                 (
                     cpal::StreamConfig {
                         channels: 1,
@@ -263,6 +266,17 @@ fn open_stream(
                         buffer_size: cpal::BufferSize::Fixed(BUFFER_SIZE),
                     },
                     1,
+                    cpal::SampleFormat::F32,
+                )
+            } else if supports_48k_f32(supported.channels()) {
+                (
+                    cpal::StreamConfig {
+                        channels: supported.channels(),
+                        sample_rate: cpal::SampleRate(48_000),
+                        buffer_size: cpal::BufferSize::Fixed(BUFFER_SIZE),
+                    },
+                    supported.channels() as usize,
+                    cpal::SampleFormat::F32,
                 )
             } else {
                 (
@@ -272,6 +286,7 @@ fn open_stream(
                         buffer_size: cpal::BufferSize::Fixed(BUFFER_SIZE),
                     },
                     supported.channels() as usize,
+                    supported.sample_format(),
                 )
             }
         }
@@ -283,12 +298,13 @@ fn open_stream(
                 buffer_size: cpal::BufferSize::Fixed(BUFFER_SIZE),
             },
             1,
+            cpal::SampleFormat::F32,
         ),
     };
 
     // Fixed(512) — запрос, а не гарантия (7.2.1): если устройство объявляет
     // фиксированный диапазон буферов без 512 — сразу берём Default.
-    if !supports_fixed_buffer(&device, &config) {
+    if !supports_fixed_buffer(&device, &config, sample_format) {
         tracing::warn!("устройство не поддерживает буфер 512 — повтор с Default");
         config.buffer_size = cpal::BufferSize::Default;
     }
@@ -297,6 +313,7 @@ fn open_stream(
         &device,
         &config,
         channels,
+        sample_format,
         producer,
         overruns,
         Arc::clone(&stream_failed),
@@ -310,7 +327,11 @@ fn open_stream(
 
 /// Объявляет ли устройство поддержку `BufferSize::Fixed(512)` для конфига?
 /// `Unknown` считаем поддержкой; фиксированный диапазон без 512 — нет.
-fn supports_fixed_buffer(device: &cpal::Device, config: &cpal::StreamConfig) -> bool {
+fn supports_fixed_buffer(
+    device: &cpal::Device,
+    config: &cpal::StreamConfig,
+    sample_format: cpal::SampleFormat,
+) -> bool {
     use cpal::traits::DeviceTrait;
     let Ok(ranges) = device.supported_input_configs() else {
         return true;
@@ -318,7 +339,7 @@ fn supports_fixed_buffer(device: &cpal::Device, config: &cpal::StreamConfig) -> 
     let rate = config.sample_rate.0;
     for range in ranges {
         if range.channels() != config.channels
-            || range.sample_format() != cpal::SampleFormat::F32
+            || range.sample_format() != sample_format
             || range.min_sample_rate().0 > rate
             || range.max_sample_rate().0 < rate
         {
@@ -335,6 +356,7 @@ fn supports_fixed_buffer(device: &cpal::Device, config: &cpal::StreamConfig) -> 
 
 /// Микширование кадра многоканального потока в моно (среднее каналов).
 /// Пустой кадр даёт 0.0, моно-кадр возвращается без изменений.
+#[cfg(test)]
 #[inline]
 pub(crate) fn downmix_frame(frame: &[f32]) -> f32 {
     match frame.len() {
@@ -344,29 +366,40 @@ pub(crate) fn downmix_frame(frame: &[f32]) -> f32 {
     }
 }
 
-/// Сборка входного потока: колбэк без аллокаций — только `Producer` и счётчик.
-fn build_stream(
+#[inline]
+fn downmix_sample_frame<T: cpal::Sample + cpal::SizedSample>(frame: &[T]) -> f32
+where
+    f32: cpal::FromSample<T>,
+{
+    match frame.len() {
+        0 => 0.0,
+        1 => frame[0].to_sample::<f32>(),
+        n => frame.iter().map(|s| s.to_sample::<f32>()).sum::<f32>() / n as f32,
+    }
+}
+
+/// Сборка входного потока для конкретного типа сэмпла без дублирования колбэка.
+fn build_typed_stream<T>(
     device: &cpal::Device,
     config: &cpal::StreamConfig,
-    channels: usize,
+    ch: usize,
     mut producer: rtrb::Producer<f32>,
     overruns: Arc<AtomicU32>,
     stream_failed: Arc<AtomicBool>,
-) -> Result<cpal::Stream, AudioError> {
+) -> Result<cpal::Stream, AudioError>
+where
+    T: cpal::SizedSample,
+    f32: cpal::FromSample<T>,
+{
     use cpal::traits::DeviceTrait;
-    let ch = channels.max(1);
-    let data_cb = move |data: &[f32], _info: &cpal::InputCallbackInfo| {
-        // Реал-тайм (3.6): интерфейсы с двумя входами (Scarlett и т.п.):
-        // инструмент может быть во втором канале — микшируем в моно.
+    let data_cb = move |data: &[T], _info: &cpal::InputCallbackInfo| {
         for frame in data.chunks_exact(ch) {
-            let sample = downmix_frame(frame);
-            // Переполнение не должно ронять аудио-поток — только счётчик.
+            let sample = downmix_sample_frame(frame);
             if producer.push(sample).is_err() {
                 overruns.fetch_add(1, Ordering::Relaxed);
             }
         }
     };
-    // Ошибка потока — сигнал наблюдателю: не только лог (7.2.1).
     let err_cb = move |err: cpal::StreamError| {
         stream_failed.store(true, Ordering::Relaxed);
         tracing::error!(?err, "audio stream error");
@@ -374,6 +407,36 @@ fn build_stream(
     device
         .build_input_stream(config, data_cb, err_cb, None)
         .map_err(|e| stream_error(&e.to_string()))
+}
+
+/// Сборка входного потока: колбэк без аллокаций — только `Producer` и счётчик.
+fn build_stream(
+    device: &cpal::Device,
+    config: &cpal::StreamConfig,
+    channels: usize,
+    sample_format: cpal::SampleFormat,
+    producer: rtrb::Producer<f32>,
+    overruns: Arc<AtomicU32>,
+    stream_failed: Arc<AtomicBool>,
+) -> Result<cpal::Stream, AudioError> {
+    let ch = channels.max(1);
+    match sample_format {
+        cpal::SampleFormat::F32 => {
+            build_typed_stream::<f32>(device, config, ch, producer, overruns, stream_failed)
+        }
+        cpal::SampleFormat::I16 => {
+            build_typed_stream::<i16>(device, config, ch, producer, overruns, stream_failed)
+        }
+        cpal::SampleFormat::I32 => {
+            build_typed_stream::<i32>(device, config, ch, producer, overruns, stream_failed)
+        }
+        cpal::SampleFormat::U16 => {
+            build_typed_stream::<u16>(device, config, ch, producer, overruns, stream_failed)
+        }
+        other => Err(AudioError::Device(format!(
+            "неподдерживаемый формат аудиосэмплов: {other:?}"
+        ))),
+    }
 }
 
 /// Ошибка конфигурации устройства: TCC-отказ распознаём по описанию (7.2).
