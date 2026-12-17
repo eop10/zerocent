@@ -14,7 +14,7 @@ tuner-core = { path = "../tuner-core" }
 
 # cpal не собирается под Android; там будет oboe (этап 5, 7.1.2).
 [target.'cfg(not(target_os = "android"))'.dependencies]
-cpal = "0.15"
+cpal = "0.18"
 
 [target.'cfg(target_os = "android")'.dependencies]
 oboe = "0.6.1"
