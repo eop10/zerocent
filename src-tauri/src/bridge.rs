@@ -6,11 +6,12 @@
 //! UI превращает их в состояния `error`/`nopermission`.
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Instant;
 
 use tauri::ipc::Channel;
 use tuner_audio::{AudioError, PlatformSource, StateSink, SupervisedCapture, WatchdogConfig};
-use tuner_core::engine::{Sensitivity, Temperament, TunerEngine, TunerState};
+use tuner_core::engine::{Sensitivity, StringTarget, Temperament, TunerEngine, TunerState};
 use tuner_core::music::{InstrumentRegistry, Tuning};
 
 /// Минимальный интервал отправки состояния в WebView: кап ~60 Гц (3.6).
@@ -21,11 +22,13 @@ const SEND_MIN_INTERVAL_MS: u64 = 15;
 const A4_MIN: f64 = 400.0;
 const A4_MAX: f64 = 480.0;
 
+static MONOTONIC_ORIGIN: OnceLock<Instant> = OnceLock::new();
+
 fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
+    MONOTONIC_ORIGIN
+        .get_or_init(Instant::now)
+        .elapsed()
+        .as_millis() as u64
 }
 
 /// Состояние приложения: движок (общий с анализатором), живой захват
@@ -37,14 +40,15 @@ pub struct AppState {
     capture: Mutex<Option<Arc<SupervisedCapture<PlatformSource>>>>,
     capture_gen: AtomicU64,
     store: Mutex<Option<tuner_storage::Store>>,
+    cached_settings: Mutex<tuner_storage::Settings>,
     input_device: Arc<Mutex<Option<String>>>,
     menu_language: Mutex<String>,
 }
 
-/// DTO строя для команды `select_tuning`: UI присылает объект каталога
+/// DTO строя для команды `select_tuning` и `apply_config`: UI присылает объект каталога
 /// (встроенный или пользовательский), движку нужны только струны и привязка.
 /// `name`/`built_in` в JSON игнорируются: имя — вопрос отображения, не DSP.
-#[derive(Clone, Debug, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 pub struct TuningSpec {
     pub id: String,
     pub instrument_id: String,
@@ -92,6 +96,7 @@ impl AppState {
             capture: Mutex::new(None),
             capture_gen: AtomicU64::new(0),
             store: Mutex::new(None),
+            cached_settings: Mutex::new(tuner_storage::Settings::default()),
             input_device: Arc::new(Mutex::new(None)),
             menu_language: Mutex::new("ru".into()),
         }
@@ -104,7 +109,8 @@ impl AppState {
             tuner_storage::Language::En => "en".to_string(),
             _ => "ru".to_string(),
         };
-        *self.input_device.lock().expect("input_device") = settings.input_device;
+        *self.input_device.lock().expect("input_device") = settings.input_device.clone();
+        *self.cached_settings.lock().expect("cached_settings") = settings;
         *self.menu_language.lock().expect("menu_language") = lang.clone();
         *self.store.lock().expect("store") = Some(store);
         lang
@@ -247,6 +253,147 @@ impl AppState {
     pub fn set_temperament(&self, temperament: Temperament) {
         self.with_config(|c| c.temperament = temperament);
     }
+
+    /// Атомарное применение всей конфигурации движка под одной блокировкой (P1-1).
+    pub fn apply_config(&self, dto: ConfigDto) -> EffectiveConfig {
+        let reference_hz = if dto.reference_hz.is_finite() {
+            dto.reference_hz.clamp(A4_MIN, A4_MAX)
+        } else {
+            440.0
+        };
+        let tolerance_cents = if dto.tolerance_cents.is_finite() {
+            dto.tolerance_cents.clamp(0.5, 10.0)
+        } else {
+            3.0
+        };
+        let gate_db = match dto.gate_db {
+            -55 | -45 | -35 => dto.gate_db,
+            _ => -45,
+        };
+        let capo = dto.capo.clamp(-6, 12);
+        let tuning = dto.tuning.map(Tuning::from);
+        let manual_string = match (dto.manual_string, tuning.as_ref()) {
+            (Some(idx), Some(t)) if idx < t.strings.len() => Some(idx),
+            _ => None,
+        };
+
+        let mut engine = self.engine.lock().expect("engine");
+        let mut cfg = engine.config().clone();
+        cfg.tuning = tuning;
+        cfg.a4 = reference_hz;
+        cfg.tolerance_cents = tolerance_cents;
+        cfg.gate_db = f32::from(gate_db);
+        cfg.sensitivity = dto.sensitivity;
+        cfg.low_range = dto.low_range;
+        cfg.capo = capo;
+        cfg.temperament = dto.temperament;
+        cfg.manual_string = manual_string;
+        engine.set_config(cfg);
+
+        let effective_cfg = engine.config();
+        let window = engine.window();
+        let string_targets = match effective_cfg.tuning.as_ref() {
+            Some(t) => tuner_core::engine::string_targets(
+                t,
+                effective_cfg.a4,
+                effective_cfg.capo,
+                effective_cfg.temperament,
+            ),
+            None => Vec::new(),
+        };
+
+        EffectiveConfig {
+            reference_hz: effective_cfg.a4,
+            tolerance_cents: effective_cfg.tolerance_cents,
+            gate_db,
+            capo: effective_cfg.capo,
+            manual_string: effective_cfg.manual_string,
+            window,
+            string_targets,
+        }
+    }
+
+    /// Короткая диагностическая сводка для копирования в разделе «О программе» (P1-9).
+    pub fn diagnostics(&self, log_dir: Option<String>) -> DiagnosticsSummary {
+        let listening = self.capture.lock().expect("capture").is_some();
+        let input_device = self.input_device.lock().expect("input_device").clone();
+        let (settings_read_only, presets_read_only) = {
+            let store = self.store.lock().expect("store");
+            store
+                .as_ref()
+                .map(|s| (s.is_settings_read_only(), s.is_presets_read_only()))
+                .unwrap_or((false, false))
+        };
+        let (tuning_id, reference_hz, window) = {
+            let engine = self.engine.lock().expect("engine");
+            let cfg = engine.config();
+            (
+                cfg.tuning.as_ref().map(|t| t.id.clone()),
+                cfg.a4,
+                engine.window(),
+            )
+        };
+        DiagnosticsSummary {
+            version: env!("CARGO_PKG_VERSION").to_string(),
+            platform: if cfg!(target_os = "android") {
+                "android".into()
+            } else {
+                std::env::consts::OS.into()
+            },
+            listening,
+            input_device,
+            log_dir,
+            settings_read_only,
+            presets_read_only,
+            tuning_id,
+            reference_hz,
+            window,
+        }
+    }
+}
+
+/// Полная конфигурация движка для атомарного применения (P1-1).
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigDto {
+    pub tuning: Option<TuningSpec>,
+    pub reference_hz: f64,
+    pub tolerance_cents: f32,
+    pub gate_db: i8,
+    pub sensitivity: Sensitivity,
+    pub low_range: bool,
+    pub capo: i8,
+    pub temperament: Temperament,
+    pub manual_string: Option<usize>,
+}
+
+/// Нормализованная конфигурация, фактически применённая движком.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct EffectiveConfig {
+    pub reference_hz: f64,
+    pub tolerance_cents: f32,
+    pub gate_db: i8,
+    pub capo: i8,
+    pub manual_string: Option<usize>,
+    pub window: usize,
+    pub string_targets: Vec<StringTarget>,
+}
+
+/// Диагностическая сводка состояния приложения без персональных данных.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagnosticsSummary {
+    pub version: String,
+    pub platform: String,
+    pub listening: bool,
+    pub input_device: Option<String>,
+    pub log_dir: Option<String>,
+    pub settings_read_only: bool,
+    pub presets_read_only: bool,
+    pub tuning_id: Option<String>,
+    pub reference_hz: f64,
+    pub window: usize,
 }
 
 impl Default for AppState {
@@ -262,7 +409,7 @@ fn default_gate_db() -> i8 {
 /// Настройки для UI (camelCase-поля, lowercase-значения — так устроен
 /// `ui/src/lib/types.ts`): зеркало `tuner_storage::Settings` (§5.3).
 /// `schema_version` живёт только в файле, через UI не ходит.
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct SettingsDto {
     pub reference_hz: f64,
@@ -384,7 +531,7 @@ impl From<SettingsDto> for tuner_storage::Settings {
 
 /// Пользовательский строй для UI (§5.6): имя — плоская строка,
 /// `built_in` у пресетов всегда false, UI оборачивает имя в `Custom`.
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct PresetDto {
     pub id: String,
@@ -417,24 +564,35 @@ impl From<PresetDto> for tuner_storage::PresetRecord {
 }
 
 impl AppState {
-    /// Настройки для UI: из файла или дефолт — чтение не падает никогда.
+    /// Настройки для UI: из кеша / файла — чтение не падает никогда.
     pub fn settings_dto(&self) -> SettingsDto {
         let store = self.store.lock().expect("store");
         match store.as_ref() {
-            Some(store) => store.load_settings().into(),
-            None => tuner_storage::Settings::default().into(),
+            Some(store) => {
+                let loaded = store.load_settings();
+                *self.cached_settings.lock().expect("cached_settings") = loaded.clone();
+                loaded.into()
+            }
+            None => self
+                .cached_settings
+                .lock()
+                .expect("cached_settings")
+                .clone()
+                .into(),
         }
     }
 
     /// Сохранение настроек: ошибки логируются и возвращаются UI для баннера.
     pub fn save_settings_dto(&self, dto: SettingsDto) -> Result<(), String> {
         *self.input_device.lock().expect("input_device") = dto.input_device.clone();
+        let settings = tuner_storage::Settings::from(dto).sanitize();
+        *self.cached_settings.lock().expect("cached_settings") = settings.clone();
         let store = self.store.lock().expect("store");
         let Some(store) = store.as_ref() else {
             log::warn!("хранилище недоступно: настройки не сохранены");
             return Ok(());
         };
-        if let Err(e) = store.save_settings(&dto.into()) {
+        if let Err(e) = store.save_settings(&settings) {
             log::warn!("настройки не сохранены: {e}");
             return Err(e.to_string());
         }
@@ -472,12 +630,12 @@ impl AppState {
         }
     }
 
-    /// Создать/обновить пресет; ошибки (лимит 20, битые струны) — в лог.
-    pub fn save_preset_dto(&self, dto: PresetDto) {
+    /// Создать/обновить пресет и вернуть канонический список пресетов с диска.
+    pub fn save_preset_dto(&self, dto: PresetDto) -> Result<Vec<PresetDto>, String> {
         let store = self.store.lock().expect("store");
         let Some(store) = store.as_ref() else {
             log::warn!("хранилище недоступно: пресет не сохранён");
-            return;
+            return Err("хранилище настроек недоступно".into());
         };
         let record = tuner_storage::PresetRecord::from(dto);
         let mut presets = store.load_presets();
@@ -485,28 +643,30 @@ impl AppState {
             Some(i) => presets[i] = record,
             None => presets.push(record),
         }
-        if let Err(e) = store.save_presets(&presets) {
+        store.save_presets(&presets).map_err(|e| {
             log::warn!("пресет не сохранён: {e}");
-        }
+            e.to_string()
+        })?;
+        Ok(presets.into_iter().map(Into::into).collect())
     }
 
-    /// Удалить пресет по ID; встроенные строи здесь не проходят никогда
-    /// (UI не даёт), но и файл не содержит.
-    pub fn delete_preset(&self, id: &str) {
+    /// Удалить пресет по ID и вернуть канонический список пресетов с диска.
+    pub fn delete_preset(&self, id: &str) -> Result<Vec<PresetDto>, String> {
         let store = self.store.lock().expect("store");
         let Some(store) = store.as_ref() else {
             log::warn!("хранилище недоступно: пресет не удалён");
-            return;
+            return Err("хранилище настроек недоступно".into());
         };
         let mut presets = store.load_presets();
         let before = presets.len();
         presets.retain(|p| p.id != id);
-        if presets.len() == before {
-            return; // не было такого — файл не трогаем
+        if presets.len() != before {
+            store.save_presets(&presets).map_err(|e| {
+                log::warn!("пресеты не сохранены: {e}");
+                e.to_string()
+            })?;
         }
-        if let Err(e) = store.save_presets(&presets) {
-            log::warn!("пресеты не сохранены: {e}");
-        }
+        Ok(presets.into_iter().map(Into::into).collect())
     }
 }
 
@@ -662,23 +822,64 @@ mod tests {
             name: "Мой".into(),
             strings: vec![64, 69, 74],
         };
-        state.save_preset_dto(preset.clone());
+        let saved = state.save_preset_dto(preset.clone()).expect("save");
+        assert_eq!(saved, vec![preset.clone()]);
         assert_eq!(state.presets_dto(), vec![preset.clone()]);
         // Обновление по ID не плодит дубликаты.
         let mut edited = preset.clone();
         edited.strings = vec![55, 62, 69];
-        state.save_preset_dto(edited.clone());
+        let updated = state.save_preset_dto(edited.clone()).expect("update");
+        assert_eq!(updated, vec![edited.clone()]);
         assert_eq!(state.presets_dto(), vec![edited.clone()]);
         // Удаление.
-        state.delete_preset(&edited.id);
+        let after_del = state.delete_preset(&edited.id).expect("delete");
+        assert!(after_del.is_empty());
         assert!(state.presets_dto().is_empty());
         // Удаление несуществующего — не паника и не запись файла.
-        state.delete_preset("custom.nothing");
+        let after_noop = state.delete_preset("custom.nothing").expect("noop delete");
+        assert!(after_noop.is_empty());
         assert!(state.presets_dto().is_empty());
     }
 
+    #[test]
+    fn save_preset_dto_rejects_invalid_and_over_limit() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let state = AppState::new();
+        state.set_store(tuner_storage::Store::open(dir.path()).expect("store"));
+        // Невалидный пресет отклоняется с ошибкой
+        assert!(state
+            .save_preset_dto(PresetDto {
+                id: "bad".into(),
+                instrument_id: "guitar".into(),
+                name: "x".into(),
+                strings: vec![40],
+            })
+            .is_err());
+
+        // Лимит 20 пресетов на инструмент: 21-й отклоняется с ошибкой
+        for i in 0..20 {
+            state
+                .save_preset_dto(PresetDto {
+                    id: format!("custom.{i}"),
+                    instrument_id: "guitar".into(),
+                    name: format!("P{i}"),
+                    strings: vec![40, 45, 50],
+                })
+                .expect("up to 20 ok");
+        }
+        assert!(state
+            .save_preset_dto(PresetDto {
+                id: "custom.20".into(),
+                instrument_id: "guitar".into(),
+                name: "P20".into(),
+                strings: vec![40, 45, 50],
+            })
+            .is_err());
+        assert_eq!(state.presets_dto().len(), 20);
+    }
+
     /// Нет хранилища (каталог недоступен) — приложение работает: дефолты,
-    /// сохранение молча логируется, ничего не падает.
+    /// сохранение пресета честно возвращает ошибку, ничего не падает.
     #[test]
     fn storage_degrades_gracefully_without_store() {
         let state = AppState::new();
@@ -688,13 +889,15 @@ mod tests {
         );
         assert!(state.save_settings_dto(state.settings_dto()).is_ok());
         assert!(state.presets_dto().is_empty());
-        state.save_preset_dto(PresetDto {
-            id: "custom.x".into(),
-            instrument_id: "guitar".into(),
-            name: "Мой".into(),
-            strings: vec![64],
-        });
-        state.delete_preset("custom.x");
+        assert!(state
+            .save_preset_dto(PresetDto {
+                id: "custom.x".into(),
+                instrument_id: "guitar".into(),
+                name: "Мой".into(),
+                strings: vec![64],
+            })
+            .is_err());
+        assert!(state.delete_preset("custom.x").is_err());
         assert!(state.presets_dto().is_empty());
     }
 
@@ -710,5 +913,168 @@ mod tests {
         state.set_store(tuner_storage::Store::open(dir.path()).expect("store"));
         let res = state.save_settings_dto(state.settings_dto());
         assert!(res.is_err());
+    }
+
+    #[test]
+    fn apply_config_updates_atomically_and_clamps() {
+        let state = AppState::new();
+        let effective = state.apply_config(ConfigDto {
+            tuning: Some(TuningSpec {
+                id: "guitar_std".into(),
+                instrument_id: "guitar".into(),
+                strings: vec![40, 45, 50, 55, 59, 64],
+            }),
+            reference_hz: 999.0,
+            tolerance_cents: 100.0,
+            gate_db: -42,
+            sensitivity: Sensitivity::High,
+            low_range: false,
+            capo: 20,
+            temperament: Temperament::Sweetened,
+            manual_string: Some(12),
+        });
+        assert!((effective.reference_hz - 480.0).abs() < 1e-9);
+        assert_eq!(effective.tolerance_cents, 10.0);
+        assert_eq!(effective.gate_db, -45);
+        assert_eq!(effective.capo, 12);
+        assert_eq!(effective.manual_string, None);
+        // Минимальная струна E2 (40) с каподастром +12 даёт E3 (52) -> окно 4096.
+        assert_eq!(effective.window, 4096);
+        assert_eq!(effective.string_targets.len(), 6);
+    }
+
+    fn render_ts_bindings() -> String {
+        use ts_rs::TS;
+        let cfg = ts_rs::Config::default();
+        fn strip_decl(s: String) -> String {
+            s.lines()
+                .filter(|l| {
+                    let t = l.trim_start();
+                    !t.starts_with("//") && !t.starts_with("import type ") && !t.is_empty()
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        }
+        let decls = [
+            strip_decl(tuner_core::engine::TunerKind::export_to_string(&cfg).unwrap()),
+            strip_decl(tuner_core::engine::Sensitivity::export_to_string(&cfg).unwrap()),
+            strip_decl(tuner_core::engine::Temperament::export_to_string(&cfg).unwrap()),
+            strip_decl(tuner_core::engine::StringTarget::export_to_string(&cfg).unwrap()),
+            strip_decl(tuner_core::engine::TunerState::export_to_string(&cfg).unwrap()),
+            strip_decl(TuningSpec::export_to_string(&cfg).unwrap()),
+            strip_decl(SettingsDto::export_to_string(&cfg).unwrap()),
+            strip_decl(PresetDto::export_to_string(&cfg).unwrap()),
+            strip_decl(ConfigDto::export_to_string(&cfg).unwrap()),
+            strip_decl(EffectiveConfig::export_to_string(&cfg).unwrap()),
+            strip_decl(DiagnosticsSummary::export_to_string(&cfg).unwrap()),
+        ];
+        format!(
+            "// Generated by ts-rs from Rust contracts. Update with:\n// UPDATE_BINDINGS=1 cargo test -p app ts_bindings\n\n{}\n",
+            decls.join("\n\n")
+        )
+    }
+
+    #[test]
+    fn ts_bindings() {
+        let generated = render_ts_bindings();
+        let path =
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ui/src/lib/bindings.ts");
+        if std::env::var_os("UPDATE_BINDINGS").is_some() {
+            std::fs::write(&path, &generated).expect("write bindings.ts");
+        } else {
+            let existing = std::fs::read_to_string(&path).unwrap_or_else(|e| {
+                panic!(
+                    "не найден {}: {e}. Сгенерируйте через UPDATE_BINDINGS=1 cargo test -p app ts_bindings",
+                    path.display()
+                )
+            });
+            assert_eq!(
+                existing, generated,
+                "bindings.ts устарел; обновите: UPDATE_BINDINGS=1 cargo test -p app ts_bindings"
+            );
+        }
+    }
+
+    #[test]
+    fn e2e_persistence_and_dsp_pipeline() {
+        let dir = tempfile::tempdir().expect("tempdir");
+
+        // Сессия 1: создаём пользовательский строй, применяем конфиг, прогоняем реальную синусоиду E2, сохраняем настройки.
+        {
+            let store = tuner_storage::Store::open(dir.path()).expect("store1");
+            let state = AppState::new();
+            assert_eq!(state.set_store(store), "ru");
+
+            let preset = PresetDto {
+                id: "custom.dadgad".into(),
+                instrument_id: "guitar".into(),
+                name: "DADGAD".into(),
+                strings: vec![38, 45, 50, 55, 57, 62],
+            };
+            let saved_presets = state.save_preset_dto(preset.clone()).expect("save preset");
+            assert_eq!(saved_presets.len(), 1);
+
+            let eff = state.apply_config(ConfigDto {
+                tuning: Some(TuningSpec {
+                    id: preset.id.clone(),
+                    instrument_id: preset.instrument_id.clone(),
+                    strings: preset.strings.clone(),
+                }),
+                reference_hz: 440.0,
+                tolerance_cents: 3.0,
+                gate_db: -45,
+                sensitivity: Sensitivity::Normal,
+                low_range: false,
+                capo: 0,
+                temperament: Temperament::Equal,
+                manual_string: None,
+            });
+            assert_eq!(eff.window, 8192);
+            assert_eq!(eff.string_targets.len(), 6);
+
+            // Прогоняем серию синусоидальных кадров 73.42 Гц (D2, 6-я струна DADGAD) через TunerEngine.
+            let mut engine = state.engine.lock().expect("engine");
+            let fs = 48_000u32;
+            let win = engine.window();
+            let mut frame = vec![0f32; win];
+            let mut out = TunerState {
+                kind: tuner_core::engine::TunerKind::Silent,
+                f0: None,
+                cents: None,
+                clarity: 0.0,
+                db: -180.0,
+                note_midi: None,
+                target_hz: None,
+                string_indices: Vec::with_capacity(8),
+            };
+            let mut phase = 0f64;
+            let dphi = 2.0 * std::f64::consts::PI * 73.41619 / f64::from(fs);
+            for _ in 0..16 {
+                for s in &mut frame {
+                    *s = (phase.sin() as f32) * 0.25;
+                    phase += dphi;
+                }
+                engine.process_frame_into(&mut frame, fs, 1024, &mut out);
+            }
+            assert_eq!(out.note_midi, Some(38));
+            assert_eq!(out.string_indices, vec![0]);
+
+            let mut settings = state.settings_dto();
+            settings.instrument_id = "guitar".into();
+            settings.tuning_id = Some(preset.id);
+            settings.reference_hz = 442.0;
+            settings.language = "en".into();
+            state.save_settings_dto(settings).expect("save settings");
+        }
+
+        // Сессия 2: открываем тот же каталог с диска — пресет, настройки и язык восстанавливаются.
+        let store2 = tuner_storage::Store::open(dir.path()).expect("store2");
+        let state2 = AppState::new();
+        assert_eq!(state2.set_store(store2), "en");
+        let loaded_settings = state2.settings_dto();
+        assert_eq!(loaded_settings.tuning_id.as_deref(), Some("custom.dadgad"));
+        assert!((loaded_settings.reference_hz - 442.0).abs() < 1e-9);
+        assert_eq!(state2.presets_dto().len(), 1);
+        assert_eq!(state2.presets_dto()[0].name, "DADGAD");
     }
 }

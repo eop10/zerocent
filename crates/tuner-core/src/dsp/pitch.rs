@@ -5,7 +5,7 @@
 //! Все буферы создаются в `new`; `process_frame` не аллоцирует.
 
 use super::gate::{level_db, GateState, LevelGate};
-use super::nsdf::{energy_prefix, nsdf};
+use super::nsdf::{energy_prefix, FftNsdf};
 use super::window::{scale_window_for_fs, tau_max, tau_min, F_MIN_HZ};
 use crate::music::{note, InstrumentRegistry, Tuning};
 
@@ -82,6 +82,7 @@ pub struct PitchDetector {
     nsdf: Vec<f32>,
     /// Префиксные суммы энергий кадра; длина window + 1.
     prefix: Vec<f64>,
+    fft_nsdf: FftNsdf,
     gate: LevelGate,
 }
 
@@ -90,6 +91,7 @@ impl PitchDetector {
         Self {
             nsdf: vec![0.0; config.window / 2 + 2],
             prefix: vec![0.0; config.window + 1],
+            fft_nsdf: FftNsdf::new(config.window),
             gate: {
                 let mut g = LevelGate::new();
                 g.gate_db = config.gate_db;
@@ -101,6 +103,18 @@ impl PitchDetector {
 
     pub fn config(&self) -> &DetectorConfig {
         &self.config
+    }
+
+    /// Обновляет параметры детектора; при том же размере окна буферы и состояние
+    /// гейта не пересоздаются и аллокаций нет (P1-3).
+    pub fn set_config(&mut self, config: DetectorConfig) {
+        if config.window != self.config.window {
+            self.nsdf.resize(config.window / 2 + 2, 0.0);
+            self.prefix.resize(config.window + 1, 0.0);
+            self.fft_nsdf = FftNsdf::new(config.window);
+        }
+        self.gate.gate_db = config.gate_db;
+        self.config = config;
     }
 
     /// Обрабатывает кадр длины `config.window`: без аллокаций, in-place.
@@ -148,13 +162,16 @@ impl PitchDetector {
         let settle = (5.0 * fs as f32 / (2.0 * std::f32::consts::PI * fc)) as usize;
         let analysis = &frame[settle.min(n / 4)..];
         energy_prefix(analysis, &mut self.prefix);
-        nsdf(
+        self.fft_nsdf.compute(
             analysis,
             &self.prefix,
             self.config.tau_min.saturating_sub(1),
             self.config.tau_max,
             &mut self.nsdf,
         );
+        if self.config.tau_max + 1 < self.nsdf.len() {
+            self.nsdf[self.config.tau_max + 1] = 0.0;
+        }
 
         // 5. Сглаживание кривой NSDF скользящим средним из 3 точек: при низком
         // SNR шум рябит плато пика, и «первый локальный максимум» садится на

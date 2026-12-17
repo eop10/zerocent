@@ -55,6 +55,10 @@ pub trait AudioSource: Send {
     fn failed(&self) -> bool {
         false
     }
+    /// Число переполнений ring buffer с момента старта (P1-4).
+    fn overruns(&self) -> u32 {
+        0
+    }
 }
 
 /// Запускает поток анализа (3.6): ring buffer → окно движка → `on_state`.
@@ -88,6 +92,16 @@ pub fn spawn_analyzer(
             let cap = window.max(16_384);
             let mut buffer: Vec<f32> = Vec::with_capacity(cap);
             let mut scratch: Vec<f32> = Vec::with_capacity(cap);
+            let mut reusable = TunerState {
+                kind: tuner_core::engine::TunerKind::Silent,
+                f0: None,
+                cents: None,
+                clarity: 0.0,
+                db: -180.0,
+                note_midi: None,
+                target_hz: None,
+                string_indices: Vec::with_capacity(8),
+            };
             loop {
                 // Наполняем буфер до текущего окна.
                 while buffer.len() < window {
@@ -102,20 +116,22 @@ pub fn spawn_analyzer(
                         }
                     }
                 }
+                // Адаптивный шаг для больших окон (P1-4): 4096/8192 → 1024, 16384 → 2048.
+                let step = HOP.max(window / 8);
                 let state = {
                     let Ok(mut eng) = engine.lock() else {
                         return; // движок отравлен — выходим тихо
                     };
                     scratch.clear();
                     scratch.extend_from_slice(&buffer[..window]);
-                    let state = eng.process_frame(&mut scratch, fs);
+                    eng.process_frame_into(&mut scratch, fs, step, &mut reusable);
                     window = eng.window();
-                    state
+                    reusable.clone()
                     // Мьютекс движка снят до on_state.
                 };
                 on_state(state);
                 // Шаг hop: для тюнера важно «сейчас», история не копится.
-                let hop = HOP.min(buffer.len());
+                let hop = step.min(buffer.len());
                 buffer.copy_within(hop.., 0);
                 buffer.truncate(buffer.len() - hop);
             }

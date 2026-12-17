@@ -1,4 +1,32 @@
-//! Типы каталога и состояния: зеркало serde-вывода `get_catalog` (tuner-core).
+//! Типы каталога и состояния: контрактные типы реэкспортируются из `./bindings` (ts-rs).
+
+import type {
+  ConfigDto,
+  DiagnosticsSummary,
+  EffectiveConfig,
+  PresetDto,
+  Sensitivity,
+  SettingsDto,
+  StringTarget,
+  Temperament,
+  TunerKind,
+  TunerState,
+  TuningSpec,
+} from './bindings';
+
+export type {
+  ConfigDto,
+  DiagnosticsSummary,
+  EffectiveConfig,
+  PresetDto,
+  Sensitivity,
+  SettingsDto,
+  StringTarget,
+  Temperament,
+  TunerKind,
+  TunerState,
+  TuningSpec,
+};
 
 export interface Localized {
   ru: string;
@@ -28,34 +56,11 @@ export interface Catalog {
   tunings: Tuning[];
 }
 
-export type TunerKind =
-  | 'silent'
-  | 'uncertain'
-  | 'tracking'
-  | 'intune'
-  | 'error'
-  | 'nopermission';
-
-/** Состояние тюнера из движка (канал 30–60 Гц). kind `error`/`nopermission`
- *  ставит UI-стор из ошибок команд захвата; движок их не шлёт (4.4). */
-export interface TunerState {
-  kind: TunerKind;
-  f0: number | null;
-  cents: number | null;
-  clarity: number;
-  db: number;
-  noteMidi: number | null;
-  targetHz: number | null;
-  stringIndices: number[];
-}
-
 export type Notation = 'latin' | 'solfeggio';
 export type Theme = 'system' | 'light' | 'dark';
 export type Language = 'ru' | 'en';
-export type Sensitivity = 'low' | 'normal' | 'high';
 export type Tolerance = 2 | 3 | 5;
 export type GateDb = -55 | -45 | -35;
-export type Temperament = 'equal' | 'sweetened' | 'just_fifths';
 
 export interface Settings {
   referenceHz: number;

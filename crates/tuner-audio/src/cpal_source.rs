@@ -162,6 +162,10 @@ impl AudioSource for CpalSource {
         self.stream_failed.load(Ordering::Relaxed)
     }
 
+    fn overruns(&self) -> u32 {
+        self.overruns.load(Ordering::Relaxed)
+    }
+
     fn start(&mut self, sink: rtrb::Producer<f32>) -> Result<(), AudioError> {
         self.stop();
         self.overruns = Arc::new(AtomicU32::new(0));
@@ -194,9 +198,13 @@ impl AudioSource for CpalSource {
             let Owner { tx, thread } = owner;
             let (tx_reply, rx_reply) = mpsc::channel();
             let _ = tx.send(Command::Stop { reply: tx_reply });
-            let _ = rx_reply.recv_timeout(Duration::from_secs(2));
+            let replied = rx_reply.recv_timeout(Duration::from_secs(2)).is_ok();
             drop(tx); // owner_loop увидит закрытие канала и завершится
-            let _ = thread.join();
+            if replied {
+                let _ = thread.join();
+            } else {
+                tracing::warn!("cpal owner thread did not stop within 2s; detaching");
+            }
         }
         self.sample_rate = 0;
     }

@@ -1,6 +1,6 @@
 [package]
 name = "app"
-description = "Unisono — offline multi-instrument tuner (Tauri shell)"
+description = "ZeroCent — offline multi-instrument tuner (Tauri shell)"
 license = "Apache-2.0"
 repository = "https://github.com/eop10/zerocent"
 version.workspace = true
@@ -25,6 +25,7 @@ tuner-core = { path = "../crates/tuner-core" }
 tuner-audio = { path = "../crates/tuner-audio" }
 tuner-storage = { path = "../crates/tuner-storage" }
 rtrb = "0.3"
+ts-rs = "12"
 
 [dev-dependencies]
 tempfile = "3"

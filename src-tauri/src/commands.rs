@@ -4,10 +4,10 @@
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 use tuner_audio::AudioError;
-use tuner_core::engine::{Sensitivity, Temperament, TunerState};
+use tuner_core::engine::{Sensitivity, StringTarget, Temperament, TunerState};
 use tuner_core::music::InstrumentRegistry;
 
-use crate::bridge::{AppState, TuningSpec};
+use crate::bridge::{AppState, ConfigDto, DiagnosticsSummary, EffectiveConfig, TuningSpec};
 
 /// Каталог для UI: инструменты и встроенные строи из ядра, без дублей в TS.
 /// Пользовательские строи приезжают из tuner-storage (4B), не отсюда.
@@ -120,24 +120,54 @@ pub fn set_temperament(temperament: Temperament, state: State<'_, AppState>) {
     state.set_temperament(temperament);
 }
 
+/// Атомарное применение всей конфигурации движка (P1-1).
+#[tauri::command]
+pub fn apply_config(config: ConfigDto, state: State<'_, AppState>) -> EffectiveConfig {
+    state.apply_config(config)
+}
+
+/// Целевые частоты струн с учётом каподастра и темперации — единый расчёт из ядра (P1-2).
+#[tauri::command]
+pub fn get_string_targets(
+    tuning: TuningSpec,
+    a4: f64,
+    capo: i8,
+    temperament: Temperament,
+) -> Vec<StringTarget> {
+    let t = tuner_core::music::Tuning::from(tuning);
+    tuner_core::engine::string_targets(&t, a4.clamp(400.0, 480.0), capo.clamp(-6, 12), temperament)
+}
+
+/// Частота MIDI-ноты от заданной A4 — единая формула из ядра (P1-2).
+#[tauri::command]
+pub fn get_note_hz(midi: u8, a4: f64) -> f64 {
+    tuner_core::engine::note_hz(midi, a4.clamp(400.0, 480.0))
+}
+
 /// Настройки, переживающие перезапуск (5.2–5.3): файл или дефолт.
 #[tauri::command]
-pub fn get_settings(state: State<'_, AppState>) -> crate::bridge::SettingsDto {
+pub async fn get_settings(app: AppHandle) -> Result<crate::bridge::SettingsDto, String> {
     log::info!("get_settings");
-    state.settings_dto()
+    tauri::async_runtime::spawn_blocking(move || app.state::<AppState>().settings_dto())
+        .await
+        .map_err(|e| format!("задача чтения настроек упала: {e}"))
 }
 
 /// Сохранение настроек: ошибки возвращаются в UI для показа предупреждения.
 #[tauri::command]
-pub fn save_settings(
+pub async fn save_settings(
     settings: crate::bridge::SettingsDto,
     app: AppHandle,
-    state: State<'_, AppState>,
 ) -> Result<(), String> {
     let lang = settings.language.clone();
-    state.save_settings_dto(settings)?;
+    let app_for_io = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        app_for_io.state::<AppState>().save_settings_dto(settings)
+    })
+    .await
+    .map_err(|e| format!("задача сохранения настроек упала: {e}"))??;
     #[cfg(desktop)]
-    if state.check_menu_language_changed(&lang) {
+    if app.state::<AppState>().check_menu_language_changed(&lang) {
         if let Err(e) = crate::menu::build(&app, &lang) {
             log::warn!("не удалось обновить меню: {e}");
         }
@@ -149,27 +179,41 @@ pub fn save_settings(
 
 /// Пользовательские строи из файла (5.6).
 #[tauri::command]
-pub fn get_presets(state: State<'_, AppState>) -> Vec<crate::bridge::PresetDto> {
-    state.presets_dto()
+pub async fn get_presets(app: AppHandle) -> Result<Vec<crate::bridge::PresetDto>, String> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<AppState>().presets_dto())
+        .await
+        .map_err(|e| format!("задача чтения пресетов упала: {e}"))
 }
 
-/// Создать/обновить пользовательский строй; лимит 20 проверяется в Rust.
+/// Создать/обновить пользовательский строй; возвращает канонический список с диска.
 #[tauri::command]
-pub fn save_preset(preset: crate::bridge::PresetDto, state: State<'_, AppState>) {
-    state.save_preset_dto(preset);
+pub async fn save_preset(
+    preset: crate::bridge::PresetDto,
+    app: AppHandle,
+) -> Result<Vec<crate::bridge::PresetDto>, String> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<AppState>().save_preset_dto(preset))
+        .await
+        .map_err(|e| format!("задача сохранения пресета упала: {e}"))?
 }
 
-/// Удалить пользовательский строй по ID.
+/// Удалить пользовательский строй по ID; возвращает канонический список с диска.
 #[tauri::command]
-pub fn delete_preset(id: String, state: State<'_, AppState>) {
-    state.delete_preset(&id);
+pub async fn delete_preset(
+    id: String,
+    app: AppHandle,
+) -> Result<Vec<crate::bridge::PresetDto>, String> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<AppState>().delete_preset(&id))
+        .await
+        .map_err(|e| format!("задача удаления пресета упала: {e}"))?
 }
 
 /// Список доступных аудиовходов (desktop-only; на Android — пустой список).
 #[tauri::command]
-pub fn get_input_devices() -> Vec<String> {
+pub async fn get_input_devices() -> Result<Vec<String>, String> {
     log::info!("get_input_devices");
-    tuner_audio::list_input_devices()
+    tauri::async_runtime::spawn_blocking(tuner_audio::list_input_devices)
+        .await
+        .map_err(|e| format!("задача перечисления аудиовходов упала: {e}"))
 }
 
 /// Выбор активного аудиовхода (None — системный по умолчанию).
@@ -177,6 +221,21 @@ pub fn get_input_devices() -> Vec<String> {
 pub fn set_input_device(name: Option<String>, state: State<'_, AppState>) {
     log::info!("set_input_device: {name:?}");
     state.set_input_device(name);
+}
+
+/// Диагностическая сводка для копирования в разделе «О программе» (P1-9).
+#[tauri::command]
+pub async fn get_diagnostics(app: AppHandle) -> Result<DiagnosticsSummary, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let log_dir = app
+            .path()
+            .app_log_dir()
+            .ok()
+            .map(|p| p.display().to_string());
+        app.state::<AppState>().diagnostics(log_dir)
+    })
+    .await
+    .map_err(|e| format!("задача диагностики упала: {e}"))
 }
 
 /// Платформа: "android" | "desktop" по cfg (этап 5, docs/source/07_platform.md §7.1.3).
@@ -283,30 +342,54 @@ pub fn vibrate(app: AppHandle) -> Result<(), String> {
     }
 }
 
-/// Сохранить экспортированные пользовательские строи в `zerocent-presets.json`
+/// Сохранить экспортированные пользовательские строи в `zerocent-presets[-YYYY-MM-DD].json`
 /// в папке «Загрузки» (fallback — каталог данных приложения, в т.ч. при Scoped Storage
 /// на Android) и вернуть путь.
 #[tauri::command]
-pub fn export_presets_file(json: String, app: AppHandle) -> Result<String, String> {
-    let candidates = [app.path().download_dir(), app.path().app_data_dir()];
-    let mut last_err = String::from("папка экспорта недоступна");
-    for candidate in candidates {
-        let Ok(dir) = candidate else {
-            continue;
-        };
-        if let Err(e) = std::fs::create_dir_all(&dir) {
-            last_err = format!("не удалось создать папку: {e}");
-            continue;
-        }
-        let path = dir.join("zerocent-presets.json");
-        match std::fs::write(&path, json.as_bytes()) {
-            Ok(()) => return Ok(path.display().to_string()),
-            Err(e) => {
-                last_err = format!("не удалось записать файл: {e}");
+pub async fn export_presets_file(
+    json: String,
+    filename: Option<String>,
+    app: AppHandle,
+) -> Result<String, String> {
+    let safe_name = sanitize_export_filename(filename.as_deref());
+    tauri::async_runtime::spawn_blocking(move || {
+        let candidates = [app.path().download_dir(), app.path().app_data_dir()];
+        let mut last_err = String::from("папка экспорта недоступна");
+        for candidate in candidates {
+            let Ok(dir) = candidate else {
+                continue;
+            };
+            if let Err(e) = std::fs::create_dir_all(&dir) {
+                last_err = format!("не удалось создать папку: {e}");
+                continue;
+            }
+            let path = dir.join(&safe_name);
+            match std::fs::write(&path, json.as_bytes()) {
+                Ok(()) => return Ok(path.display().to_string()),
+                Err(e) => {
+                    last_err = format!("не удалось записать файл: {e}");
+                }
             }
         }
+        Err(last_err)
+    })
+    .await
+    .map_err(|e| format!("задача экспорта упала: {e}"))?
+}
+
+fn sanitize_export_filename(raw: Option<&str>) -> String {
+    let Some(name) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return "zerocent-presets.json".into();
+    };
+    let clean: String = name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_' || *c == '.')
+        .collect();
+    if clean.is_empty() || clean.starts_with('.') || !clean.ends_with(".json") {
+        "zerocent-presets.json".into()
+    } else {
+        clean
     }
-    Err(last_err)
 }
 
 #[cfg(test)]
@@ -325,11 +408,23 @@ mod tests {
 
     #[test]
     fn get_input_devices_returns_list() {
-        let devs = super::get_input_devices();
+        let devs = tauri::async_runtime::block_on(super::get_input_devices()).unwrap();
         // На desktop перечисление не паникует; на Android это пустой список
         #[cfg(target_os = "android")]
         assert!(devs.is_empty());
         #[cfg(not(target_os = "android"))]
         let _ = devs;
+    }
+
+    #[test]
+    fn sanitize_export_filename_allows_dated_json_and_blocks_traversal() {
+        assert_eq!(
+            super::sanitize_export_filename(Some("zerocent-presets-2026-12-11.json")),
+            "zerocent-presets-2026-12-11.json"
+        );
+        assert_eq!(
+            super::sanitize_export_filename(Some("../evil.txt")),
+            "zerocent-presets.json"
+        );
     }
 }

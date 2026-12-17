@@ -29,7 +29,7 @@ export function validateTuning(
 ): ValidationError | null {
   const trimmed = name.trim();
   if (trimmed.length === 0) return 'name_required';
-  if (trimmed.length > NAME_MAX) return 'name_long';
+  if (Array.from(trimmed).length > NAME_MAX) return 'name_long';
   const dup = existing.some(
     (e) => e.id !== editingId && e.name.trim().toLowerCase() === trimmed.toLowerCase(),
   );

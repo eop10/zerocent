@@ -3,7 +3,7 @@
 
 import { get, writable } from 'svelte/store';
 import type { Tuning } from '../lib/types';
-import { NAME_MAX, validateTuning } from '../lib/validate';
+import { MAX_PRESETS_PER_INSTRUMENT, NAME_MAX, validateTuning } from '../lib/validate';
 import {
   deletePreset as ipcDelete,
   getPresets as ipcGetPresets,
@@ -12,6 +12,7 @@ import {
 } from '../ipc/commands';
 
 export const customs = writable<Tuning[]>([]);
+export const presetSaveError = writable<boolean>(false);
 
 function dtoToTuning(p: PresetDto): Tuning {
   return {
@@ -51,6 +52,15 @@ export function newPresetId(): string {
 
 export function savePreset(tuning: Tuning): void {
   const prev = get(customs);
+  const exists = prev.some((x) => x.id === tuning.id);
+  if (!exists) {
+    const countForInst = prev.filter((x) => x.instrument_id === tuning.instrument_id).length;
+    if (countForInst >= MAX_PRESETS_PER_INSTRUMENT) {
+      presetSaveError.set(true);
+      return;
+    }
+  }
+  presetSaveError.set(false);
   customs.update((list) => {
     const i = list.findIndex((x) => x.id === tuning.id);
     if (i >= 0) {
@@ -60,20 +70,37 @@ export function savePreset(tuning: Tuning): void {
     }
     return [...list, tuning];
   });
-  void ipcSave(tuningToDto(tuning)).catch((e) => {
-    console.error('savePreset failed:', e);
-    customs.set(prev);
-  });
+  void ipcSave(tuningToDto(tuning))
+    .then((canonical) => {
+      if (Array.isArray(canonical)) {
+        customs.set(canonical.map(dtoToTuning));
+      }
+      presetSaveError.set(false);
+    })
+    .catch((e) => {
+      console.error('savePreset failed:', e);
+      customs.set(prev);
+      presetSaveError.set(true);
+    });
 }
 
 /** Удалить пользовательский строй; встроенные сюда не попадают (5.7). */
 export function deletePreset(id: string): void {
   const prev = get(customs);
+  presetSaveError.set(false);
   customs.update((list) => list.filter((t) => t.id !== id));
-  void ipcDelete(id).catch((e) => {
-    console.error('deletePreset failed:', e);
-    customs.set(prev);
-  });
+  void ipcDelete(id)
+    .then((canonical) => {
+      if (Array.isArray(canonical)) {
+        customs.set(canonical.map(dtoToTuning));
+      }
+      presetSaveError.set(false);
+    })
+    .catch((e) => {
+      console.error('deletePreset failed:', e);
+      customs.set(prev);
+      presetSaveError.set(true);
+    });
 }
 
 export interface ExportedPreset {

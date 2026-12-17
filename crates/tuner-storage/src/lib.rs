@@ -281,6 +281,8 @@ pub struct Store {
     dir: PathBuf,
     settings_read_only: AtomicBool,
     newer_schema_found: AtomicU32,
+    presets_read_only: AtomicBool,
+    newer_presets_schema_found: AtomicU32,
 }
 
 impl Store {
@@ -295,6 +297,8 @@ impl Store {
             dir: dir.to_path_buf(),
             settings_read_only: AtomicBool::new(false),
             newer_schema_found: AtomicU32::new(0),
+            presets_read_only: AtomicBool::new(false),
+            newer_presets_schema_found: AtomicU32::new(0),
         })
     }
 
@@ -304,6 +308,14 @@ impl Store {
 
     fn presets_path(&self) -> PathBuf {
         self.dir.join("presets.json")
+    }
+
+    pub fn is_settings_read_only(&self) -> bool {
+        self.settings_read_only.load(Ordering::Acquire)
+    }
+
+    pub fn is_presets_read_only(&self) -> bool {
+        self.presets_read_only.load(Ordering::Acquire)
     }
 
     /// Настройки: нет файла — дефолт; битый — карантин и дефолт;
@@ -404,11 +416,17 @@ impl Store {
             }
         };
         if file.schema_version > SCHEMA_VERSION {
+            self.presets_read_only.store(true, Ordering::SeqCst);
+            self.newer_presets_schema_found
+                .store(file.schema_version, Ordering::SeqCst);
             tracing::warn!(
                 path = %path.display(),
                 file_version = file.schema_version,
                 "пресеты от более новой версии схемы; известные поля прочитаны"
             );
+        } else {
+            self.presets_read_only.store(false, Ordering::SeqCst);
+            self.newer_presets_schema_found.store(0, Ordering::SeqCst);
         }
         let registry = InstrumentRegistry::new();
         let mut kept = Vec::with_capacity(file.presets.len());
@@ -435,7 +453,14 @@ impl Store {
     }
 
     /// Атомарная запись пресетов; лимит 20 на инструмент проверяется здесь.
+    /// Если файл от более новой версии схемы — возвращает ошибку и не перезаписывает.
     pub fn save_presets(&self, presets: &[PresetRecord]) -> Result<(), StoreError> {
+        if self.presets_read_only.load(Ordering::SeqCst) {
+            return Err(StoreError::NewerSchema {
+                found: self.newer_presets_schema_found.load(Ordering::SeqCst),
+                current: SCHEMA_VERSION,
+            });
+        }
         let registry = InstrumentRegistry::new();
         for preset in presets {
             if !registry
@@ -962,5 +987,35 @@ mod tests {
             StoreError::InvalidPreset { .. }
         ));
         assert!(!store.presets_path().exists());
+    }
+
+    #[test]
+    fn future_presets_schema_read_only_without_rewrite() {
+        let (_dir, store) = tmp_store();
+        let future = r#"{
+            "schema_version": 99,
+            "presets": [
+                {
+                    "id": "custom.1",
+                    "instrument_id": "guitar",
+                    "name": "Future",
+                    "strings": [40, 45, 50, 55, 59, 64],
+                    "future_field": true
+                }
+            ]
+        }"#;
+        fs::write(store.presets_path(), future).unwrap();
+        let loaded = store.load_presets();
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[0].name, "Future");
+        let err = store.save_presets(&loaded).unwrap_err();
+        assert!(matches!(
+            err,
+            StoreError::NewerSchema {
+                found: 99,
+                current: SCHEMA_VERSION
+            }
+        ));
+        assert_eq!(fs::read_to_string(store.presets_path()).unwrap(), future);
     }
 }

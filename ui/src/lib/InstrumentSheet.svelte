@@ -6,7 +6,7 @@
   import { noteLetter } from '../lib/notes';
   import { instrumentName, tuningName } from '../lib/types';
   import { instruments, tuningsByInstrument } from '../stores/catalog';
-  import { customs, exportPresetsJson, importPresetsJson } from '../stores/customs';
+  import { customs, exportPresetsJson, importPresetsJson, presetSaveError } from '../stores/customs';
   import { closeOverlay, openEditor } from '../stores/overlay';
   import { selectInstrument, selectTuning, settings } from '../stores/settings';
   import { exportPresetsFile } from '../ipc/commands';
@@ -26,13 +26,17 @@
     if ($instruments.find((i) => i.id === id)?.kind === 'Chromatic') closeOverlay();
   }
 
+  function exportFilename(): string {
+    return `zerocent-presets-${new Date().toISOString().slice(0, 10)}.json`;
+  }
+
   async function onExport() {
     const { json, count } = exportPresetsJson();
+    const filename = exportFilename();
     const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
     if (isTauri) {
       try {
-        const savedPath = await exportPresetsFile(json);
-        void navigator.clipboard?.writeText(json).catch(() => {});
+        const savedPath = await exportPresetsFile(json, filename);
         transferMsg = `${t(lang, 'exported_count')} ${count} → ${savedPath}`;
       } catch {
         transferMsg = t(lang, 'export_error');
@@ -44,11 +48,20 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'zerocent-presets.json';
+      a.download = filename;
       a.click();
       URL.revokeObjectURL(url);
-      void navigator.clipboard?.writeText(json).catch(() => {});
       transferMsg = `${t(lang, 'exported_count')} ${count}`;
+    } catch {
+      transferMsg = t(lang, 'export_error');
+    }
+  }
+
+  async function onCopyJson() {
+    const { json } = exportPresetsJson();
+    try {
+      await navigator.clipboard?.writeText(json);
+      transferMsg = t(lang, 'copied');
     } catch {
       transferMsg = t(lang, 'export_error');
     }
@@ -111,6 +124,7 @@
     <div class="actions" style="justify-content:flex-start;flex-wrap:wrap">
       <button class="btn" onclick={() => openEditor(s.instrumentId, null)}>{t(lang, 'new_tuning')}</button>
       <button class="btn ghost" disabled={!hasCustoms} onclick={onExport}>{t(lang, 'export_presets')}</button>
+      <button class="btn ghost" disabled={!hasCustoms} onclick={onCopyJson}>{t(lang, 'copy_json')}</button>
       <button class="btn ghost" onclick={() => fileInput?.click()}>{t(lang, 'import_presets')}</button>
       <input
         bind:this={fileInput}
@@ -122,6 +136,9 @@
     </div>
     {#if transferMsg}
       <p class="notes" style="margin-top:8px">{transferMsg}</p>
+    {/if}
+    {#if $presetSaveError}
+      <p class="err" role="status">{t(lang, 'preset_save_error')}</p>
     {/if}
   {/if}
 </Sheet>

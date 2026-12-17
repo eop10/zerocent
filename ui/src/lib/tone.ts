@@ -2,8 +2,44 @@
 //! Плавно нарастает и затухает без щелчков, автоматически ставит микрофон на паузу.
 
 import { get, writable } from 'svelte/store';
-import type { Temperament } from './types';
+import type { StringTarget, Temperament, Tuning } from './types';
+import { getNoteHz, getStringTargets } from '../ipc/commands';
 import { listening, startListening, stopListening } from '../stores/tuner';
+
+export async function fetchStringTargets(
+  tuning: Tuning,
+  a4: number,
+  capo: number,
+  temperament: Temperament,
+): Promise<StringTarget[]> {
+  if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
+    try {
+      return await getStringTargets(
+        { id: tuning.id, instrument_id: tuning.instrument_id, strings: tuning.strings },
+        a4,
+        capo,
+        temperament,
+      );
+    } catch {
+      // Fallback к локальному расчёту, если команда недоступна.
+    }
+  }
+  return tuning.strings.map((midi, i) => ({
+    midi: Math.max(21, Math.min(108, midi + capo)),
+    hz: targetHzForNote(midi, a4, capo, temperamentOffsetCents(temperament, tuning.strings, i)),
+  }));
+}
+
+export async function fetchNoteHz(midi: number, a4: number): Promise<number> {
+  if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
+    try {
+      return await getNoteHz(midi, a4);
+    } catch {
+      // Fallback к локальному расчёту.
+    }
+  }
+  return targetHzForNote(midi, a4, 0, 0);
+}
 
 export const playingTone = writable<number | null>(null);
 

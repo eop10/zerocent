@@ -163,3 +163,116 @@ fn fixtures_accuracy() {
         failures.join("\n")
     );
 }
+
+#[test]
+fn fixtures_accuracy_production_wide_range() {
+    // P1-6: проверка в продакшн-конфигах (хроматика с широким τ_max от 30 Гц + строи гитары/баса):
+    // проверяем 0 октавных ошибок и точность по реальным профилям.
+    let reg = tuner_core::music::InstrumentRegistry::new();
+    let guitar = reg.tuning("guitar", "standard_e").unwrap();
+    let bass5 = reg.tuning("bass", "bass5").unwrap();
+    let mut failures: Vec<String> = Vec::new();
+    for row in manifest() {
+        let path = format!("{}/tests/fixtures/{}", env!("CARGO_MANIFEST_DIR"), row.file);
+        let mut reader = WavReader::open(&path).unwrap_or_else(|e| panic!("{}: {e}", row.file));
+        let samples: Vec<f32> = reader
+            .samples::<i16>()
+            .map(|s| f32::from(s.unwrap()) / 32768.0)
+            .collect();
+
+        let configs: Vec<(&str, DetectorConfig)> = if row.f0 == 0.0 {
+            vec![("chromatic", DetectorConfig::for_chromatic(false, FS))]
+        } else if row.kind == "noise" {
+            // Шум наложен на 82/196/440 Гц: проверяем гитарный строй (τ_max = 619) и октавы хроматики.
+            vec![
+                ("guitar", DetectorConfig::for_tuning(guitar, 440.0, FS)),
+                ("chromatic", DetectorConfig::for_chromatic(false, FS)),
+            ]
+        } else if row.f0 < 80.0 {
+            vec![
+                ("bass5", DetectorConfig::for_tuning(bass5, 440.0, FS)),
+                (
+                    "chromatic",
+                    DetectorConfig::for_chromatic(row.f0 < 65.0, FS),
+                ),
+            ]
+        } else {
+            vec![
+                ("guitar", DetectorConfig::for_tuning(guitar, 440.0, FS)),
+                ("chromatic", DetectorConfig::for_chromatic(false, FS)),
+            ]
+        };
+
+        for (label, cfg) in configs {
+            let win = cfg.window;
+            if samples.len() < win {
+                continue;
+            }
+            let mut det = PitchDetector::new(cfg);
+            let mut smooth = SmoothingFilter::new();
+            let mut buf = vec![0f32; win];
+            let dt_ms = HOP as f64 * 1000.0 / f64::from(FS);
+
+            let mut octave_errors = 0usize;
+            let mut false_notes = 0usize;
+            let mut max_cents = 0f64;
+            let mut start = 0usize;
+            while start + win <= samples.len() {
+                buf.copy_from_slice(&samples[start..start + win]);
+                let t = start as f64 / f64::from(FS);
+                let est = det.process_frame(&mut buf, FS);
+                let smoothed = match est {
+                    Some(Estimate::Pitch { f0, .. }) => smooth.push(Some(f64::from(f0)), dt_ms),
+                    _ => smooth.push(None, dt_ms),
+                };
+                let in_steady = t >= 0.15 && t <= row.dur - 0.02 && !(row.kind == "ks" && t > 0.45);
+                if let Some(sf) = smoothed {
+                    if row.f0 == 0.0 {
+                        false_notes += 1;
+                    } else if in_steady {
+                        let err = 1200.0 * (sf / row.f0).log2();
+                        if (err / 1200.0).round().abs() >= 1.0 {
+                            octave_errors += 1;
+                        }
+                        max_cents = max_cents.max(err.abs());
+                    }
+                }
+                start += HOP;
+            }
+
+            if row.f0 == 0.0 {
+                if false_notes > 0 {
+                    failures.push(format!("{}/{label}: {false_notes} ложных нот", row.file));
+                }
+                continue;
+            }
+            if octave_errors > 0 {
+                failures.push(format!(
+                    "{}/{label}: {octave_errors} октавных ошибок",
+                    row.file
+                ));
+            }
+            // Для чистых сигналов и перегруза держим строгий допуск по профилям;
+            // на шуме в гитарном строе проверяем отсутствие грубых отклонений (< 10 центов) и 0 октавных ошибок,
+            // а на широкополосной хроматике проверяем 0 октавных ошибок.
+            if !(row.kind == "noise" && label == "chromatic") {
+                let tol = if row.kind == "noise" {
+                    10.0
+                } else {
+                    tolerance(&row.kind, row.f0, row.snr)
+                };
+                if max_cents > tol {
+                    failures.push(format!(
+                        "{}/{label}: maxAbsCents {max_cents:.2} > {tol}",
+                        row.file
+                    ));
+                }
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "провалы продакшн-конфига:\n{}",
+        failures.join("\n")
+    );
+}

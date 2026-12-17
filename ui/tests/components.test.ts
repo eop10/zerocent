@@ -21,6 +21,18 @@ vi.mock('../src/ipc/commands', () => ({
   setGateDb: vi.fn(async () => {}),
   setSensitivity: vi.fn(async () => {}),
   setLowRange: vi.fn(async () => {}),
+  applyConfig: vi.fn(async () => ({
+    referenceHz: 440,
+    toleranceCents: 3,
+    gateDb: -45,
+    capo: 0,
+    manualString: null,
+    window: 8192,
+    stringTargets: [],
+  })),
+  getStringTargets: vi.fn(async () => []),
+  getNoteHz: vi.fn(async (_m: number, a4: number) => a4),
+  getDiagnostics: vi.fn(async () => ({})),
   getSettings: vi.fn(async () => null),
   saveSettings: vi.fn(async () => {}),
   getPresets: vi.fn(async () => []),
@@ -118,9 +130,11 @@ describe('tuner screen: cents in Uncertain (6.3.2)', () => {
     expect(gauge.querySelector('line[stroke-width="1.6"]')).not.toBeNull();
   });
 
-  it('nopermission shows retry and settings buttons, retry calls startListening', async () => {
+  it('nopermission shows retry and settings buttons on android, hides settings on linux, retry calls startListening', async () => {
+    vi.mocked(ipc.getPlatform).mockResolvedValueOnce('android');
     setState({ kind: 'nopermission' });
-    const { container } = render(TunerScreen);
+    const { container, unmount } = render(TunerScreen);
+    await tick();
     await tick();
 
     const buttons = [...container.querySelectorAll('.state-screen button')] as HTMLButtonElement[];
@@ -131,6 +145,20 @@ describe('tuner screen: cents in Uncertain (6.3.2)', () => {
 
     await fireEvent.click(buttons[0]);
     expect(ipc.startListening).toHaveBeenCalled();
+    unmount();
+
+    // На Linux (desktop без Mac/Windows в userAgent) кнопка «Открыть настройки» скрыта.
+    resetPlatformCache();
+    setState({ kind: 'nopermission' });
+    vi.mocked(ipc.getPlatform).mockResolvedValueOnce('desktop');
+    const linuxScreen = render(TunerScreen);
+    await tick();
+    await tick();
+    const linuxBtns = [
+      ...linuxScreen.container.querySelectorAll('.state-screen button'),
+    ] as HTMLButtonElement[];
+    expect(linuxBtns.length).toBe(1);
+    expect(linuxBtns[0].textContent?.trim()).toBe('Повторить');
   });
 });
 
@@ -170,11 +198,16 @@ describe('tuning editor defaults (5.7)', () => {
     expect((container.querySelector('#te-name') as HTMLInputElement).value).toBe('Мой');
   });
 
-  it('name input is capped at 24 characters', async () => {
+  it('name input validates >24 codepoints cleanly', async () => {
     editorContext.set({ instrumentId: 'guitar', tuningId: null });
     const { container } = render(TuningEditor);
     await tick();
-    expect((container.querySelector('#te-name') as HTMLInputElement).getAttribute('maxlength')).toBe('24');
+    const input = container.querySelector('#te-name') as HTMLInputElement;
+    await fireEvent.input(input, { target: { value: 'A'.repeat(25) } });
+    const saveBtn = container.querySelector('button.btn.primary') as HTMLButtonElement;
+    await fireEvent.click(saveBtn);
+    await tick();
+    expect(container.querySelector('.err')?.textContent).toContain('24');
   });
 
   it('option labels follow settings.notation', async () => {
@@ -491,5 +524,55 @@ describe('capo, temperament, autoAdvance UI', () => {
     expect(ipc.selectString).not.toHaveBeenCalled();
     expect(get(settings).referenceHz).toBe(beforeHz);
     expect(ipc.startListening).not.toHaveBeenCalled();
+  });
+
+  it('shows lowRange switch only in chromatic mode and updates engine', async () => {
+    const guitarSheet = render(SettingsSheet);
+    await tick();
+    await tick();
+    expect(guitarSheet.queryByRole('switch', { name: /низкий диапазон/i })).toBeNull();
+    guitarSheet.unmount();
+
+    settings.update((s) => ({ ...s, instrumentId: 'chromatic', tuningId: null }));
+    const chromSheet = render(SettingsSheet);
+    await tick();
+    await tick();
+    const sw = chromSheet.getByRole('switch', { name: /низкий диапазон/i });
+    expect(sw.getAttribute('aria-checked')).toBe('false');
+    await fireEvent.click(sw);
+    expect(get(settings).lowRange).toBe(true);
+    expect(ipc.setLowRange).toHaveBeenCalledWith(true);
+  });
+
+  it('shows hold status in uncertain state when holding a note', async () => {
+    settings.update((s) => ({ ...s, language: 'ru' }));
+    tuner.set({
+      kind: 'uncertain',
+      f0: null,
+      cents: null,
+      clarity: 0.4,
+      db: -42,
+      noteMidi: 40,
+      targetHz: 82.4,
+      stringIndices: [0],
+    });
+    const { container } = render(TunerScreen);
+    await tick();
+    expect(container.querySelector('.status span')?.textContent).toBe('Удержание');
+    expect(container.querySelector('.cents')?.textContent?.trim()).toBe('—');
+  });
+
+  it('shows settingsSaveError banner regardless of active tab and supports ArrowRight navigation', async () => {
+    const { settingsSaveError } = await import('../src/stores/settings');
+    settingsSaveError.set(true);
+    const screen = render(SettingsSheet);
+    await tick();
+    expect(screen.getByRole('status').textContent).toContain('Не удалось сохранить');
+    const tunerTab = screen.getByRole('tab', { name: 'Тюнер' });
+    await fireEvent.keyDown(tunerTab, { key: 'ArrowRight' });
+    await tick();
+    const displayPanel = screen.getByRole('tabpanel');
+    expect(displayPanel.id).toBe('panel-display');
+    settingsSaveError.set(false);
   });
 });

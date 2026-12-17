@@ -47,6 +47,7 @@ impl AudioInputCallback for Capture {
 pub struct OboeSource {
     sample_rate: u32,
     stream: Option<AudioStreamAsync<Input, Capture>>,
+    overruns: Arc<AtomicU32>,
     failed: Arc<AtomicBool>,
 }
 
@@ -60,6 +61,7 @@ impl OboeSource {
         Self {
             sample_rate: 0,
             stream: None,
+            overruns: Arc::new(AtomicU32::new(0)),
             failed: Arc::new(AtomicBool::new(false)),
         }
     }
@@ -78,11 +80,12 @@ impl AudioSource for OboeSource {
 
     fn start(&mut self, sink: rtrb::Producer<f32>) -> Result<(), AudioError> {
         self.stop();
+        self.overruns = Arc::new(AtomicU32::new(0));
         self.failed.store(false, Ordering::Release);
 
         let capture = Capture {
             producer: sink,
-            overruns: Arc::new(AtomicU32::new(0)),
+            overruns: Arc::clone(&self.overruns),
             failed: Arc::clone(&self.failed),
         };
 
@@ -119,6 +122,10 @@ impl AudioSource for OboeSource {
 
     fn failed(&self) -> bool {
         self.failed.load(Ordering::Acquire)
+    }
+
+    fn overruns(&self) -> u32 {
+        self.overruns.load(Ordering::Relaxed)
     }
 }
 

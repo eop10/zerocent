@@ -22,6 +22,18 @@ vi.mock('../src/ipc/commands', () => ({
   setGateDb: vi.fn(async (_db: number) => {}),
   setSensitivity: vi.fn(async (_s: string) => {}),
   setLowRange: vi.fn(async (_low: boolean) => {}),
+  applyConfig: vi.fn(async (_cfg: unknown) => ({
+    referenceHz: 440,
+    toleranceCents: 3,
+    gateDb: -45,
+    capo: 0,
+    manualString: null,
+    window: 8192,
+    stringTargets: [],
+  })),
+  getStringTargets: vi.fn(async () => []),
+  getNoteHz: vi.fn(async (_midi: number, a4: number) => a4),
+  getDiagnostics: vi.fn(async () => ({})),
   getSettings: vi.fn(async () => null),
   saveSettings: vi.fn(async (_s: unknown) => {}),
   getPresets: vi.fn(async () => [] as { id: string; instrumentId: string; name: string; strings: number[] }[]),
@@ -58,10 +70,11 @@ import {
   resetVibrateThrottle,
   selectString,
   startListening,
+  starting,
   stopListening,
   tuner,
 } from '../src/stores/tuner';
-import { customs } from '../src/stores/customs';
+import { customs, presetSaveError } from '../src/stores/customs';
 
 beforeEach(async () => {
   vi.clearAllMocks();
@@ -324,7 +337,7 @@ describe('settings and presets survive restart (5.2–5.6)', () => {
     expect(tuningsFor('violin').map((t) => t.id)).not.toContain('custom.x');
   });
 
-  it('applySettingsToEngine sends tuning, calibration and precision', async () => {
+  it('applySettingsToEngine sends tuning, calibration and precision atomically via applyConfig', async () => {
     settings.set({
       ...DEFAULT_SETTINGS,
       instrumentId: 'guitar',
@@ -334,16 +347,27 @@ describe('settings and presets survive restart (5.2–5.6)', () => {
       sensitivity: 'low',
       lowRange: true,
     });
+    vi.mocked(ipc.applyConfig).mockResolvedValueOnce({
+      referenceHz: 442,
+      toleranceCents: 2,
+      gateDb: -45,
+      capo: 0,
+      manualString: null,
+      window: 8192,
+      stringTargets: [],
+    });
     await applySettingsToEngine();
-    expect(ipc.selectTuning).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'standard_e', instrument_id: 'guitar' }),
+    expect(ipc.applyConfig).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tuning: expect.objectContaining({ id: 'standard_e', instrument_id: 'guitar' }),
+        referenceHz: 442,
+        toleranceCents: 2,
+        sensitivity: 'low',
+        lowRange: true,
+        manualString: null,
+      }),
     );
-    expect(ipc.setReference).toHaveBeenLastCalledWith(442);
-    expect(ipc.setTolerance).toHaveBeenLastCalledWith(2);
-    expect(ipc.setSensitivity).toHaveBeenLastCalledWith('low');
-    expect(ipc.setLowRange).toHaveBeenLastCalledWith(true);
     expect(ipc.setInputDevice).toHaveBeenLastCalledWith(null);
-    expect(ipc.selectString).toHaveBeenLastCalledWith(null);
   });
 
   it('applySettingsToEngine sends non-null inputDevice', async () => {
@@ -358,8 +382,9 @@ describe('settings and presets survive restart (5.2–5.6)', () => {
   it('chromatic settings switch the engine without a tuning', async () => {
     settings.set({ ...DEFAULT_SETTINGS, instrumentId: 'chromatic', tuningId: null });
     await applySettingsToEngine();
-    expect(ipc.selectInstrument).toHaveBeenCalledWith('chromatic');
-    expect(ipc.selectTuning).not.toHaveBeenCalled();
+    expect(ipc.applyConfig).toHaveBeenCalledWith(
+      expect.objectContaining({ tuning: null }),
+    );
   });
 
   it('missing custom tuning falls back to the first builtin', async () => {
@@ -369,8 +394,10 @@ describe('settings and presets survive restart (5.2–5.6)', () => {
       tuningId: 'custom.gone', // пресет не загружен
     });
     await applySettingsToEngine();
-    expect(ipc.selectTuning).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'violin_std' }),
+    expect(ipc.applyConfig).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tuning: expect.objectContaining({ id: 'violin_std' }),
+      }),
     );
     expect(get(settings).tuningId).toBe('violin_std');
   });
@@ -831,11 +858,43 @@ describe('settings and presets survive restart (5.2–5.6)', () => {
       );
       const startPromise = startListening();
       await Promise.resolve();
+      expect(get(starting)).toBe(true);
       await stopListening();
+      expect(get(starting)).toBe(false);
       resolveStart();
       await startPromise;
       expect(get(listening)).toBe(false);
+      expect(get(starting)).toBe(false);
       expect(ipc.stopListening).toHaveBeenCalledTimes(2);
+    });
+
+    it('savePreset and deletePreset sync with canonical server list and rollback on error', async () => {
+      const { savePreset, deletePreset } = await import('../src/stores/customs');
+      customs.set([]);
+      presetSaveError.set(false);
+
+      vi.mocked(ipc.savePreset).mockResolvedValueOnce([
+        { id: 'custom.1', instrumentId: 'guitar', name: 'Canonical', strings: [40, 45, 50] },
+      ]);
+      savePreset({
+        id: 'custom.1',
+        instrument_id: 'guitar',
+        name: { Custom: 'Draft' },
+        strings: [40, 45, 50],
+        built_in: false,
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(get(customs)[0]?.name).toEqual({ Custom: 'Canonical' });
+      expect(get(presetSaveError)).toBe(false);
+
+      // Ошибка удаления откатывает список и поднимает presetSaveError
+      vi.mocked(ipc.deletePreset).mockRejectedValueOnce(new Error('disk readonly'));
+      deletePreset('custom.1');
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(get(customs)).toHaveLength(1);
+      expect(get(presetSaveError)).toBe(true);
     });
   });
 });

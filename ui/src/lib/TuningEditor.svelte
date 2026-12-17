@@ -10,7 +10,7 @@
   import type { Tuning } from '../lib/types';
   import { MIDI_MAX, MIDI_MIN, NAME_MAX, validateTuning } from '../lib/validate';
   import { instruments, tuningsFor } from '../stores/catalog';
-  import { customs, deletePreset, newPresetId, savePreset } from '../stores/customs';
+  import { customs, deletePreset, newPresetId, presetSaveError, savePreset } from '../stores/customs';
   import { closeOverlay, editorContext } from '../stores/overlay';
   import { selectTuning, settings } from '../stores/settings';
 
@@ -101,7 +101,7 @@
   >
     <div class="field">
       <label for="te-name">{t(lang, 'name')}</label>
-      <input id="te-name" data-autofocus maxlength={NAME_MAX} bind:value={name} oninput={() => (error = null)} />
+      <input id="te-name" data-autofocus bind:value={name} oninput={() => (error = null)} />
     </div>
     <div class="field">
       <label for="te-add">{t(lang, 'strings')} ({strings.length}/8)</label>
@@ -142,6 +142,8 @@
     </div>
     {#if error}
       <p class="err" role="alert">{t(lang, error)}</p>
+    {:else if $presetSaveError}
+      <p class="err" role="status">{t(lang, 'preset_save_error')}</p>
     {/if}
     <div class="actions">
       {#if editing}

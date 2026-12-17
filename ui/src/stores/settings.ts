@@ -5,11 +5,11 @@
 
 import { derived, get, writable } from 'svelte/store';
 import { clampReference } from '../lib/format';
-import type { Instrument, Sensitivity, Settings, Temperament, Tuning } from '../lib/types';
+import type { ConfigDto, Instrument, Sensitivity, Settings, Temperament, Tuning } from '../lib/types';
 import {
+  applyConfig as ipcApplyConfig,
   selectInstrument as ipcSelectInstrument,
   selectTuning as ipcSelectTuning,
-  selectString as ipcSelectString,
   setCapo as ipcSetCapo,
   setTemperament as ipcSetTemperament,
   setInputDevice as ipcSetInputDevice,
@@ -119,38 +119,51 @@ export async function loadSettings(): Promise<void> {
   }
 }
 
-/** Отправить настройки в движок (после loadPresets, чтобы работал
- *  пользовательский строй): строй/инструмент, A4, допуск, чувствительность,
- *  «Низкий диапазон», сброс ручной струны. */
+/** Отправить настройки в движок атомарно одним IPC-вызовом (P1-1)
+ *  и синхронизировать нормализованные значения обратно в стор. */
 export async function applySettingsToEngine(): Promise<void> {
   const s = get(settings);
-  if (s.instrumentId === 'chromatic') {
-    await ipcSelectInstrument('chromatic');
-  } else {
+  let tuning: Tuning | null = null;
+  if (s.instrumentId !== 'chromatic') {
     const list = tuningsFor(s.instrumentId);
-    const tuning = list.find((t) => t.id === s.tuningId) ?? list.find((t) => t.built_in);
-    if (tuning) {
-      // Строй из файла не нашёлся (пресет удалён) — берём первый встроенный
-      // и чиним стор, чтобы UI показывал то же, что движок.
-      if (tuning.id !== s.tuningId) {
-        settings.update((x) => ({ ...x, tuningId: tuning.id }));
-        lastTuning.set(s.instrumentId, tuning.id);
+    const found = list.find((t) => t.id === s.tuningId) ?? list.find((t) => t.built_in) ?? null;
+    if (found) {
+      if (found.id !== s.tuningId) {
+        settings.update((x) => ({ ...x, tuningId: found.id }));
+        lastTuning.set(s.instrumentId, found.id);
       }
-      await ipcSelectTuning(tuning);
+      tuning = found;
     }
   }
   manualStrings.set([]);
-  await Promise.all([
-    ipcSetReference(s.referenceHz),
-    ipcSetTolerance(s.toleranceCents),
-    ipcSetGateDb(s.gateDb),
-    ipcSetSensitivity(s.sensitivity),
-    ipcSetLowRange(s.lowRange),
-    ipcSetCapo(s.capo),
-    ipcSetTemperament(s.temperament),
-    ipcSetInputDevice(s.inputDevice),
-    ipcSelectString(null),
-  ]);
+  const cfg: ConfigDto = {
+    tuning: tuning
+      ? { id: tuning.id, instrument_id: tuning.instrument_id, strings: tuning.strings }
+      : null,
+    referenceHz: s.referenceHz,
+    toleranceCents: s.toleranceCents,
+    gateDb: s.gateDb,
+    sensitivity: s.sensitivity,
+    lowRange: s.lowRange,
+    capo: s.capo,
+    temperament: s.temperament,
+    manualString: null,
+  };
+  await Promise.all([ipcSetInputDevice(s.inputDevice), ipcApplyConfig(cfg)]).then(([, eff]) => {
+    if (eff) {
+      settings.update((x) => ({
+        ...x,
+        referenceHz: eff.referenceHz,
+        capo: eff.capo,
+        gateDb: (eff.gateDb === -55 || eff.gateDb === -45 || eff.gateDb === -35
+          ? eff.gateDb
+          : -45) as Settings['gateDb'],
+        toleranceCents: (eff.toleranceCents === 2 || eff.toleranceCents === 3 || eff.toleranceCents === 5
+          ? eff.toleranceCents
+          : x.toleranceCents) as Settings['toleranceCents'],
+      }));
+    }
+  });
 }
 
 export function selectInstrument(id: string): void {
@@ -228,21 +241,23 @@ export function resetSettings(): void {
   lastTuning.clear();
   settings.set({ ...DEFAULT_SETTINGS });
   scheduleSave();
-  // Движок — к дефолту: Standard E, A4 440, допуск 3, автоопределение струны.
+  // Движок — к дефолту атомарно (P1-1): Standard E, A4 440, допуск 3, автоопределение струны.
   const std = tuningsFor(DEFAULT_SETTINGS.instrumentId).find(
     (t) => t.id === DEFAULT_SETTINGS.tuningId,
   );
-  if (std) void ipcSelectTuning(std);
-  void ipcSetReference(DEFAULT_SETTINGS.referenceHz);
-  void ipcSetTolerance(DEFAULT_SETTINGS.toleranceCents);
-  void ipcSetGateDb(DEFAULT_SETTINGS.gateDb);
-  void ipcSetSensitivity(DEFAULT_SETTINGS.sensitivity);
-  void ipcSetLowRange(DEFAULT_SETTINGS.lowRange);
-  void ipcSetCapo(DEFAULT_SETTINGS.capo);
-  void ipcSetTemperament(DEFAULT_SETTINGS.temperament);
-  void ipcSetInputDevice(null);
   manualStrings.set([]);
-  void ipcSelectString(null);
+  void ipcSetInputDevice(null);
+  void ipcApplyConfig({
+    tuning: std ? { id: std.id, instrument_id: std.instrument_id, strings: std.strings } : null,
+    referenceHz: DEFAULT_SETTINGS.referenceHz,
+    toleranceCents: DEFAULT_SETTINGS.toleranceCents,
+    gateDb: DEFAULT_SETTINGS.gateDb,
+    sensitivity: DEFAULT_SETTINGS.sensitivity,
+    lowRange: DEFAULT_SETTINGS.lowRange,
+    capo: DEFAULT_SETTINGS.capo,
+    temperament: DEFAULT_SETTINGS.temperament,
+    manualString: null,
+  });
   if (hadCustomDevice && get(listening)) {
     void stopListening().then(() => startListening());
   }

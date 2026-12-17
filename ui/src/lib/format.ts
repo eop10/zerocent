@@ -32,3 +32,16 @@ export function clampReference(v: number): number {
   const clamped = Math.min(480, Math.max(400, v));
   return Math.round(clamped * 10) / 10;
 }
+
+/** Цель кнопки «Открыть настройки» микрофона; на Linux единого URI нет → null. */
+export function resolveMicSettingsTarget(
+  platform: 'android' | 'desktop',
+  userAgent: string,
+): string | null {
+  if (platform === 'android') return 'android';
+  if (/Windows/i.test(userAgent)) return 'ms-settings:privacy-microphone';
+  if (/Mac|Macintosh/i.test(userAgent)) {
+    return 'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone';
+  }
+  return null;
+}

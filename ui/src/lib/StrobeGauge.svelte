@@ -33,9 +33,18 @@
   let currentSpeed = 0;
   let raf = 0;
   let last = 0;
-  const reduce =
+  const uid = $props.id();
+  const clipId = `strobe-clip-${uid}`;
+  let reduce = $state(
     typeof window !== 'undefined' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  );
+  const mq =
+    typeof window !== 'undefined' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  const onReduceChange = (e: MediaQueryListEvent) => {
+    reduce = e.matches;
+  };
+  mq?.addEventListener('change', onReduceChange);
 
   function stepStrobe(now: number) {
     if (currentSpeed === 0) {
@@ -83,6 +92,7 @@
   });
   onDestroy(() => {
     if (raf) cancelAnimationFrame(raf);
+    mq?.removeEventListener('change', onReduceChange);
   });
 
   const op = $derived(dim || !showNeedle ? 0.35 : 1);
@@ -104,7 +114,7 @@
   aria-valuetext={ariaText}
 >
   <defs>
-    <clipPath id="strobe-clip">
+    <clipPath id={clipId}>
       <rect x={PAD} y="30" width={TRACK_W} height="28" rx="14" />
     </clipPath>
   </defs>
@@ -119,7 +129,7 @@
     stroke-width="1"
     opacity={op}
   />
-  <g clip-path="url(#strobe-clip)" opacity={op}>
+  <g clip-path={`url(#${clipId})`} opacity={op}>
     {#each blocks as i}
       <rect
         x={PAD + i * PERIOD + phase}

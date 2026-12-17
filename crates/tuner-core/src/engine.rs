@@ -22,7 +22,7 @@ const SWITCH_LEAVE_CENTS: f32 = 60.0;
 const FOREIGN_CENTS: f32 = 50.0;
 
 /// Состояние тюнера для UI (4.4). Сериализуется в camelCase — как ожидает Svelte.
-#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct TunerState {
     /// `silent` | `uncertain` | `tracking` | `intune`.
@@ -40,13 +40,14 @@ pub struct TunerState {
     /// Целевая частота (Гц) при текущей A4.
     pub target_hz: Option<f32>,
     /// Индексы активных струн; унисон-пара целиком (D-7); в хроматике пусто.
+    #[ts(type = "number[]")]
     pub string_indices: Vec<usize>,
 }
 
 /// Kind-состояния из 4.4. `Error`/`NoPermission` — состояния аудио-слоя:
 /// сам движок их не создаёт, но канал в UI несёт (7.2.1: watchdog
 /// сообщает, что захват умер и не восстановился).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, ts_rs::TS)]
 #[serde(rename_all = "lowercase")]
 pub enum TunerKind {
     Silent,
@@ -61,7 +62,9 @@ pub enum TunerKind {
 
 /// Чувствительность ввода (6.6, §5.3): порог достоверности `clarity`,
 /// при котором показывается цифра. Порог тишины при этом фиксирован (§4.2.1).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, ts_rs::TS,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum Sensitivity {
     Low,
@@ -85,13 +88,23 @@ impl Sensitivity {
 /// - `Equal` — стандартная равномерная темперация 12-TET;
 /// - `Sweetened` — мягкая компенсация для ладовых инструментов;
 /// - `JustFifths` — чистые квинты (±2 цента на квинту для смычковых/мандолины).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Deserialize, serde::Serialize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Default, serde::Deserialize, serde::Serialize, ts_rs::TS,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Temperament {
     #[default]
     Equal,
     Sweetened,
     JustFifths,
+}
+
+/// Целевая нота и частота струны после каподастра и темперации (P1-2: единый источник истины).
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct StringTarget {
+    pub midi: u8,
+    pub hz: f64,
 }
 
 fn temperament_offset_cents(t: Temperament, strings: &[u8], index: usize) -> f64 {
@@ -144,6 +157,26 @@ fn target_hz_for(
     Some((eff, base * 2f64.powf(off / 1200.0)))
 }
 
+/// Целевые ноты и частоты всех струн строя с учётом каподастра, темперации и A4 (P1-2).
+pub fn string_targets(
+    tuning: &Tuning,
+    a4: f64,
+    capo: i8,
+    temperament: Temperament,
+) -> Vec<StringTarget> {
+    (0..tuning.strings.len())
+        .filter_map(|i| {
+            target_hz_for(&tuning.strings, i, capo, temperament, a4)
+                .map(|(midi, hz)| StringTarget { midi, hz })
+        })
+        .collect()
+}
+
+/// Частота MIDI-ноты при заданной A4 (P1-2).
+pub fn note_hz(midi: u8, a4: f64) -> f64 {
+    note::hz(midi, a4)
+}
+
 /// Длительность удержания последнего показания при затухании струны по умолчанию (мс, #13).
 pub const DEFAULT_HOLD_MS: u32 = 2500;
 
@@ -188,11 +221,50 @@ impl Default for EngineConfig {
     }
 }
 
+const MAX_STACK_INDICES: usize = 8;
+
+/// Стековый буфер индексов струн без аллокаций в горячем пути (P1-5).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StackIndices {
+    buf: [usize; MAX_STACK_INDICES],
+    len: usize,
+}
+
+impl StackIndices {
+    pub fn clear(&mut self) {
+        self.len = 0;
+    }
+
+    pub fn push(&mut self, idx: usize) {
+        if self.len < MAX_STACK_INDICES {
+            self.buf[self.len] = idx;
+            self.len += 1;
+        }
+    }
+
+    pub fn as_slice(&self) -> &[usize] {
+        &self.buf[..self.len]
+    }
+}
+
+impl std::ops::Deref for StackIndices {
+    type Target = [usize];
+    fn deref(&self) -> &Self::Target {
+        self.as_slice()
+    }
+}
+
+impl PartialEq<Vec<usize>> for StackIndices {
+    fn eq(&self, other: &Vec<usize>) -> bool {
+        self.as_slice() == other.as_slice()
+    }
+}
+
 /// Результат сопоставления частоты с целью.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MatchOutcome {
     /// Индексы струн цели; унисон-пара подсвечивается целиком (6.3.6).
-    pub string_indices: Vec<usize>,
+    pub string_indices: StackIndices,
     /// Нота цели (MIDI).
     pub note_midi: u8,
     /// Целевая частота при текущей A4 (Гц).
@@ -239,7 +311,7 @@ impl StringMatcher {
         let midi = note::nearest_midi(f0, a4);
         let target = note::hz(midi, a4);
         MatchOutcome {
-            string_indices: Vec::new(),
+            string_indices: StackIndices::default(),
             note_midi: midi,
             target_hz: target as f32,
             cents: note::cents(f0, target) as f32,
@@ -271,9 +343,7 @@ impl StringMatcher {
         }
     }
 
-    /// Автоопределение: ближайшая струна по |cents| с гистерезисом (4.3.6):
-    /// не переключаемся при выигрыше новой < 10 центов; текущую покидаем,
-    /// когда она ушла за ±60 центов. Унисон-пара отдаётся целиком (D-7).
+    /// Автоопределение: ближайшая струна по |cents| с гистерезисом (4.3.6), без аллокаций.
     fn auto(
         &mut self,
         f0: f64,
@@ -285,19 +355,32 @@ impl StringMatcher {
         if tuning.strings.is_empty() {
             return self.chromatic(f0, a4);
         }
-        let dev: Vec<f64> = (0..tuning.strings.len())
-            .map(|i| {
-                let (_, t) =
-                    target_hz_for(&tuning.strings, i, capo, temperament, a4).expect("i < len");
-                note::cents(f0, t).abs()
-            })
-            .collect();
-        let best = (0..dev.len())
-            .min_by(|&i, &j| dev[i].total_cmp(&dev[j]))
-            .expect("strings не пуста");
-        let mut outcome = self
-            .string_outcome(f0, tuning, a4, capo, temperament, best)
-            .expect("best < len");
+        let mut best = 0usize;
+        let mut best_abs = f64::INFINITY;
+        let mut best_cents = 0.0f64;
+        let mut best_target = 0.0f64;
+        let mut best_eff_midi = 0u8;
+        for i in 0..tuning.strings.len() {
+            if let Some((eff_midi, t)) = target_hz_for(&tuning.strings, i, capo, temperament, a4) {
+                let c = note::cents(f0, t);
+                let abs = c.abs();
+                if abs < best_abs {
+                    best_abs = abs;
+                    best = i;
+                    best_cents = c;
+                    best_target = t;
+                    best_eff_midi = eff_midi;
+                }
+            }
+        }
+        let best_midi = tuning.strings[best];
+        let mut outcome = MatchOutcome {
+            string_indices: unison_indices(tuning, best_midi),
+            note_midi: best_eff_midi,
+            target_hz: best_target as f32,
+            cents: best_cents as f32,
+            foreign: false,
+        };
         if let Some(current) = self.current {
             if let Some(cur) = self.string_outcome(f0, tuning, a4, capo, temperament, current) {
                 let wins = cur.cents.abs() - outcome.cents.abs();
@@ -329,13 +412,23 @@ impl StringMatcher {
         let &midi = tuning.strings.get(index)?;
         let (eff_midi, target) = target_hz_for(&tuning.strings, index, capo, temperament, a4)?;
         Some(MatchOutcome {
-            string_indices: tuning.string_indices(midi),
+            string_indices: unison_indices(tuning, midi),
             note_midi: eff_midi,
             target_hz: target as f32,
             cents: note::cents(f0, target) as f32,
             foreign: false,
         })
     }
+}
+
+fn unison_indices(tuning: &Tuning, midi: u8) -> StackIndices {
+    let mut out = StackIndices::default();
+    for (i, &m) in tuning.strings.iter().enumerate() {
+        if m == midi {
+            out.push(i);
+        }
+    }
+    out
 }
 
 /// Последнее устойчивое показание: в `Uncertain` нота остаётся приглушённой,
@@ -346,7 +439,7 @@ struct LastReading {
     cents: f32,
     note_midi: u8,
     target_hz: f32,
-    string_indices: Vec<usize>,
+    string_indices: StackIndices,
 }
 
 /// Движок тюнера: детектор + сглаживание + матчер + удержание «в строе».
@@ -414,7 +507,8 @@ impl TunerEngine {
             self.intune_ms = 0.0;
         }
         if detector_changed {
-            self.detector = PitchDetector::new(detector_config(&self.config, self.fs));
+            self.detector
+                .set_config(detector_config(&self.config, self.fs));
         }
     }
 
@@ -434,13 +528,36 @@ impl TunerEngine {
     /// `Estimate::Silent`/`None` → `silent`; `Uncertain` → `uncertain`
     /// (последнее показание остаётся приглушённым); `Pitch` → `tracking`/`intune`.
     pub fn process_frame(&mut self, raw: &mut [f32], fs: u32) -> TunerState {
+        let mut out = TunerState {
+            kind: TunerKind::Silent,
+            f0: None,
+            cents: None,
+            clarity: 0.0,
+            db: -180.0,
+            note_midi: None,
+            target_hz: None,
+            string_indices: Vec::new(),
+        };
+        self.process_frame_into(raw, fs, HOP, &mut out);
+        out
+    }
+
+    /// Обрабатывает кадр в предварительно выделенный `TunerState` (0 аллокаций при достаточной
+    /// ёмкости `out.string_indices`, P1-5). `hop` задаёт шаг анализа (отсчёты).
+    pub fn process_frame_into(
+        &mut self,
+        raw: &mut [f32],
+        fs: u32,
+        hop: usize,
+        out: &mut TunerState,
+    ) {
         if fs != self.fs {
             // Смена частоты дискретизации устройства: параметры от фактической fs (4.7).
             self.fs = fs;
-            self.detector = PitchDetector::new(detector_config(&self.config, fs));
+            self.detector.set_config(detector_config(&self.config, fs));
             self.reset();
         }
-        let dt_ms = HOP as f64 * 1000.0 / f64::from(fs);
+        let dt_ms = hop as f64 * 1000.0 / f64::from(fs);
         let window = self.detector.config().window;
         let estimate = self.detector.process_frame(raw, fs);
         // Уровень нужен и без оценки — индикатор входа живёт в «Слушаю…» (ФТ-16).
@@ -463,6 +580,7 @@ impl TunerEngine {
         self.prev_db = db;
 
         if self.attack_blank_ms > 0.0
+            && self.samples_since_confident == 0
             && matches!(
                 estimate,
                 Some(Estimate::Pitch { .. }) | Some(Estimate::Uncertain { .. })
@@ -470,21 +588,21 @@ impl TunerEngine {
         {
             if let Some(last) = self.last.as_ref() {
                 self.attack_blank_ms = (self.attack_blank_ms - dt_ms as f32).max(0.0);
-                let kind = if self.intune_ms >= INTUNE_HOLD_MS {
+                out.kind = if self.intune_ms >= INTUNE_HOLD_MS {
                     TunerKind::InTune
                 } else {
                     TunerKind::Tracking
                 };
-                return TunerState {
-                    kind,
-                    f0: Some(last.f0),
-                    cents: Some(last.cents),
-                    clarity: 1.0,
-                    db,
-                    note_midi: Some(last.note_midi),
-                    target_hz: Some(last.target_hz),
-                    string_indices: last.string_indices.clone(),
-                };
+                out.f0 = Some(last.f0);
+                out.cents = Some(last.cents);
+                out.clarity = 1.0;
+                out.db = db;
+                out.note_midi = Some(last.note_midi);
+                out.target_hz = Some(last.target_hz);
+                out.string_indices.clear();
+                out.string_indices
+                    .extend_from_slice(last.string_indices.as_slice());
+                return;
             }
         }
 
@@ -492,9 +610,10 @@ impl TunerEngine {
             None | Some(Estimate::Silent) | Some(Estimate::Uncertain { .. }) => {
                 let _ = self.smoother.push(None, dt_ms);
                 self.intune_ms = 0.0;
-                // Счётчик растёт на HOP новых сэмплов за кадр (rev 6.2).
+                self.attack_blank_ms = 0.0;
+                // Счётчик растёт на hop новых сэмплов за кадр (rev 6.2).
                 self.samples_since_confident =
-                    self.samples_since_confident.saturating_add(HOP as u64);
+                    self.samples_since_confident.saturating_add(hop as u64);
 
                 let max_samples = (u64::from(self.config.hold_ms) * u64::from(fs)) / 1000;
                 let clarity = match estimate {
@@ -505,69 +624,62 @@ impl TunerEngine {
                 if let Some(last) = self.last.as_ref() {
                     if self.samples_since_confident <= max_samples {
                         // Удержание последнего показания в состоянии Uncertain (приглушено в UI, #13)
-                        TunerState {
-                            kind: TunerKind::Uncertain,
-                            f0: Some(last.f0),
-                            cents: Some(last.cents),
-                            clarity,
-                            db,
-                            note_midi: Some(last.note_midi),
-                            target_hz: Some(last.target_hz),
-                            string_indices: last.string_indices.clone(),
-                        }
+                        out.kind = TunerKind::Uncertain;
+                        out.f0 = Some(last.f0);
+                        out.cents = Some(last.cents);
+                        out.clarity = clarity;
+                        out.db = db;
+                        out.note_midi = Some(last.note_midi);
+                        out.target_hz = Some(last.target_hz);
+                        out.string_indices.clear();
+                        out.string_indices
+                            .extend_from_slice(last.string_indices.as_slice());
                     } else {
                         // Окно удержания истекло: тишина и очистка последнего показания
                         self.last = None;
-                        TunerState {
-                            kind: TunerKind::Silent,
-                            f0: None,
-                            cents: None,
-                            clarity: 0.0,
-                            db,
-                            note_midi: None,
-                            target_hz: None,
-                            string_indices: Vec::new(),
-                        }
+                        out.kind = TunerKind::Silent;
+                        out.f0 = None;
+                        out.cents = None;
+                        out.clarity = 0.0;
+                        out.db = db;
+                        out.note_midi = None;
+                        out.target_hz = None;
+                        out.string_indices.clear();
                     }
                 } else if matches!(estimate, Some(Estimate::Uncertain { .. })) {
                     // Неуверенная оценка без предшествующего показания
-                    TunerState {
-                        kind: TunerKind::Uncertain,
-                        f0: None,
-                        cents: None,
-                        clarity,
-                        db,
-                        note_midi: None,
-                        target_hz: None,
-                        string_indices: Vec::new(),
-                    }
+                    out.kind = TunerKind::Uncertain;
+                    out.f0 = None;
+                    out.cents = None;
+                    out.clarity = clarity;
+                    out.db = db;
+                    out.note_midi = None;
+                    out.target_hz = None;
+                    out.string_indices.clear();
                 } else {
                     // Тишина без предшествующего показания
-                    TunerState {
-                        kind: TunerKind::Silent,
-                        f0: None,
-                        cents: None,
-                        clarity: 0.0,
-                        db,
-                        note_midi: None,
-                        target_hz: None,
-                        string_indices: Vec::new(),
-                    }
+                    out.kind = TunerKind::Silent;
+                    out.f0 = None;
+                    out.cents = None;
+                    out.clarity = 0.0;
+                    out.db = db;
+                    out.note_midi = None;
+                    out.target_hz = None;
+                    out.string_indices.clear();
                 }
             }
             Some(Estimate::Pitch { f0, clarity, .. }) => {
                 let Some(f) = self.smoother.push(Some(f64::from(f0)), dt_ms) else {
                     // Недостижимо для f0 > 0; защищаемся без паники в аудио-пути.
-                    return TunerState {
-                        kind: TunerKind::Uncertain,
-                        f0: None,
-                        cents: None,
-                        clarity,
-                        db,
-                        note_midi: None,
-                        target_hz: None,
-                        string_indices: Vec::new(),
-                    };
+                    out.kind = TunerKind::Uncertain;
+                    out.f0 = None;
+                    out.cents = None;
+                    out.clarity = clarity;
+                    out.db = db;
+                    out.note_midi = None;
+                    out.target_hz = None;
+                    out.string_indices.clear();
+                    return;
                 };
                 let outcome = self.matcher.match_f0(f, &self.config);
 
@@ -575,7 +687,7 @@ impl TunerEngine {
                     // Ручной режим, чужая нота: пара не подсвечивается (4.7).
                     self.intune_ms = 0.0;
                     self.samples_since_confident =
-                        self.samples_since_confident.saturating_add(HOP as u64);
+                        self.samples_since_confident.saturating_add(hop as u64);
                     let max_samples = (u64::from(self.config.hold_ms) * u64::from(fs)) / 1000;
                     let last = if self.samples_since_confident <= max_samples {
                         self.last.as_ref()
@@ -583,16 +695,15 @@ impl TunerEngine {
                         self.last = None;
                         None
                     };
-                    return TunerState {
-                        kind: TunerKind::Uncertain,
-                        f0: last.map(|l| l.f0),
-                        cents: last.map(|l| l.cents),
-                        clarity,
-                        db,
-                        note_midi: last.map(|l| l.note_midi),
-                        target_hz: last.map(|l| l.target_hz),
-                        string_indices: Vec::new(),
-                    };
+                    out.kind = TunerKind::Uncertain;
+                    out.f0 = last.map(|l| l.f0);
+                    out.cents = last.map(|l| l.cents);
+                    out.clarity = clarity;
+                    out.db = db;
+                    out.note_midi = last.map(|l| l.note_midi);
+                    out.target_hz = last.map(|l| l.target_hz);
+                    out.string_indices.clear();
+                    return;
                 }
 
                 self.samples_since_confident = 0;
@@ -613,28 +724,28 @@ impl TunerEngine {
                 } else {
                     self.intune_ms = 0.0;
                 }
-                let kind = if self.intune_ms >= INTUNE_HOLD_MS {
+                out.kind = if self.intune_ms >= INTUNE_HOLD_MS {
                     TunerKind::InTune
                 } else {
                     TunerKind::Tracking
                 };
+                out.f0 = Some(f as f32);
+                out.cents = Some(outcome.cents);
+                out.clarity = clarity;
+                out.db = db;
+                out.note_midi = Some(outcome.note_midi);
+                out.target_hz = Some(outcome.target_hz);
+                out.string_indices.clear();
+                out.string_indices
+                    .extend_from_slice(outcome.string_indices.as_slice());
+
                 self.last = Some(LastReading {
                     f0: f as f32,
                     cents: outcome.cents,
                     note_midi: outcome.note_midi,
                     target_hz: outcome.target_hz,
-                    string_indices: outcome.string_indices.clone(),
-                });
-                TunerState {
-                    kind,
-                    f0: Some(f as f32),
-                    cents: Some(outcome.cents),
-                    clarity,
-                    db,
-                    note_midi: Some(outcome.note_midi),
-                    target_hz: Some(outcome.target_hz),
                     string_indices: outcome.string_indices,
-                }
+                });
             }
         }
     }
@@ -1275,8 +1386,25 @@ mod tests {
         }
         assert_eq!(st_hold.unwrap().kind, TunerKind::Uncertain);
 
-        // Новый громкий щипок A2 (+6 дБ и выше) не морозит старый E2 на 65 мс, а сразу даёт A2.
+        // Новый громкий щипок A2 не морозит старый E2 на 65 мс, а сразу даёт A2.
         let st_a2 = run_frames(&mut e, note::hz(45, 440.0), 1);
         assert_eq!(st_a2.note_midi, Some(45));
+    }
+
+    #[test]
+    fn attack_blanking_resets_across_pause_even_when_armed_on_pluck() {
+        let mut e = engine(Some(guitar()), 440.0);
+        // Тихий E2 (−38 дБ), затем громкий повторный E2 (−17 дБ) — взводит attack_blank_ms.
+        run_frames(&mut e, note::hz(40, 440.0), 4);
+        let mut loud_e2 = sine(note::hz(40, 440.0), 0.35);
+        let _ = e.process_frame(&mut loud_e2, FS);
+        // Пауза 500 мс (~24 кадра тишины, < hold_ms 2500 мс, > 400 мс сброса сглаживания)
+        for _ in 0..24 {
+            let mut silent = vec![0f32; 4096];
+            let _ = e.process_frame(&mut silent, FS);
+        }
+        // Новый щипок A2: attack_blank_ms сброшен на тишине, первый же кадр показывает A2.
+        let st = run_frames(&mut e, note::hz(45, 440.0), 1);
+        assert_eq!(st.note_midi, Some(45));
     }
 }

@@ -16,6 +16,33 @@
   let draft = $state('');
   let capturing = $state(false);
   let startedForCapture = false;
+  let captureSamples: number[] = [];
+  let sliderTimer: ReturnType<typeof setTimeout> | null = null;
+  let pendingSliderHz: number | null = null;
+
+  function flushSliderReference() {
+    if (sliderTimer !== null) {
+      clearTimeout(sliderTimer);
+      sliderTimer = null;
+    }
+    if (pendingSliderHz !== null) {
+      const hz = pendingSliderHz;
+      pendingSliderHz = null;
+      setReference(hz);
+    }
+  }
+
+  function onSliderInput(hz: number) {
+    draft = fmtHz(hz, lang);
+    pendingSliderHz = hz;
+    if (sliderTimer !== null) clearTimeout(sliderTimer);
+    sliderTimer = setTimeout(() => {
+      sliderTimer = null;
+      const v = pendingSliderHz;
+      pendingSliderHz = null;
+      if (v !== null) setReference(v);
+    }, 60);
+  }
 
   $effect(() => {
     draft = fmtHz(s.referenceHz, lang);
@@ -26,25 +53,39 @@
     const st = $tuner;
     if ((st.kind === 'tracking' || st.kind === 'intune') && st.f0 !== null && st.noteMidi !== null) {
       const a4 = st.f0 * Math.pow(2, (69 - st.noteMidi) / 12);
-      const clamped = Math.max(400, Math.min(480, Math.round(a4 * 10) / 10));
+      // Проверяем стабильность: все последние 3 замера должны лежать в коридоре ±5 центов.
+      const prev = captureSamples[captureSamples.length - 1];
+      if (prev !== undefined && Math.abs(1200 * Math.log2(a4 / prev)) > 5) {
+        captureSamples = [a4];
+        return;
+      }
+      captureSamples.push(a4);
+      if (captureSamples.length < 3) return;
+      const avg = captureSamples.reduce((acc, v) => acc + v, 0) / captureSamples.length;
+      const clamped = Math.max(400, Math.min(480, Math.round(avg * 10) / 10));
+      captureSamples = [];
       setReference(clamped);
       capturing = false;
       if (startedForCapture) {
         startedForCapture = false;
         void stopListening();
       }
+    } else if (st.kind === 'silent') {
+      captureSamples = [];
     }
   });
 
   function toggleCapture() {
     if (capturing) {
       capturing = false;
+      captureSamples = [];
       if (startedForCapture) {
         startedForCapture = false;
         void stopListening();
       }
       return;
     }
+    captureSamples = [];
     capturing = true;
     if (!$listening) {
       startedForCapture = true;
@@ -53,6 +94,7 @@
   }
 
   onDestroy(() => {
+    flushSliderReference();
     if (capturing && startedForCapture) {
       void stopListening();
     }
@@ -89,7 +131,11 @@
     step="0.1"
     value={s.referenceHz}
     aria-label={t(lang, 'reference_a4')}
-    oninput={(e) => setReference(Number(e.currentTarget.value))}
+    oninput={(e) => onSliderInput(Number(e.currentTarget.value))}
+    onchange={(e) => {
+      pendingSliderHz = Number(e.currentTarget.value);
+      flushSliderReference();
+    }}
   />
   <div class="sheet-section">{t(lang, 'reference')}</div>
   {#each REFERENCE_LIST as ref}

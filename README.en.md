@@ -10,27 +10,27 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/eop10/zerocent/releases/tag/v0.3.6"><img src="https://img.shields.io/github/v/release/eop10/zerocent?style=flat-square&color=C8A253" alt="Release"></a>
+  <a href="https://github.com/eop10/zerocent/releases/tag/v1.0.0"><img src="https://img.shields.io/github/v/release/eop10/zerocent?style=flat-square&color=C8A253" alt="Release"></a>
   <a href="https://github.com/eop10/zerocent/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/eop10/zerocent/ci.yml?branch=main&style=flat-square" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square" alt="License"></a>
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Android%20%7C%20Windows%20%7C%20Linux-lightgrey?style=flat-square" alt="Platforms">
 </p>
 
 <p align="center">
-  <a href="README.md">Русский</a> · <strong>English</strong>
+  <a href="README.md">Русский</a> · <strong>English</strong> · <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-> **Status:** **`0.3.6`** is released for **macOS**, **Windows**, **Linux**, and **Android** (see [GitHub Releases](https://github.com/eop10/zerocent/releases/tag/v0.3.6)).
+> **Status:** **`1.0.0`** is released for **macOS**, **Windows**, **Linux**, and **Android** (see [GitHub Releases](https://github.com/eop10/zerocent/releases/tag/v1.0.0)).
 
-## Download v0.3.6
+## Download v1.0.0
 
 | Platform | Format | Notes |
 | --- | --- | --- |
-| macOS (Apple Silicon / Intel) | `.dmg` (`aarch64`, `x86_64`) | [Download from GitHub Releases](https://github.com/eop10/zerocent/releases/tag/v0.3.6) |
-| Windows 10/11 x64 | NSIS `.exe` | [Download from GitHub Releases](https://github.com/eop10/zerocent/releases/tag/v0.3.6) |
-| Linux x86_64 | `.deb`, `.rpm`, `.AppImage`, `.pkg.tar.zst` | [Download from GitHub Releases](https://github.com/eop10/zerocent/releases/tag/v0.3.6) |
-| Android 8.0+ | `.apk` (arm64-v8a / armeabi-v7a) | [Download from GitHub Releases](https://github.com/eop10/zerocent/releases/tag/v0.3.6) |
-| Checksums | `SHA256SUMS.txt` | Included in `v0.3.6` release assets |
+| macOS (Apple Silicon / Intel) | `.dmg` (`aarch64`, `x86_64`) | [Download from GitHub Releases](https://github.com/eop10/zerocent/releases/tag/v1.0.0) |
+| Windows 10/11 x64 | NSIS `.exe` | [Download from GitHub Releases](https://github.com/eop10/zerocent/releases/tag/v1.0.0) |
+| Linux x86_64 | `.deb`, `.rpm`, `.AppImage`, `.pkg.tar.zst` | [Download from GitHub Releases](https://github.com/eop10/zerocent/releases/tag/v1.0.0) |
+| Android 8.0+ | `.apk` (arm64-v8a / armeabi-v7a) | [Download from GitHub Releases](https://github.com/eop10/zerocent/releases/tag/v1.0.0) |
+| Checksums | `SHA256SUMS.txt` | Included in `v1.0.0` release assets (`sha256sum -c SHA256SUMS.txt`) |
 
 ## What it is
 

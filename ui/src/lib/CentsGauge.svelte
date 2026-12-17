@@ -48,9 +48,16 @@
   let velocity = 0;
   let raf = 0;
   let last = 0;
-  const reduce =
+  let reduce = $state(
     typeof window !== 'undefined' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  );
+  const mq =
+    typeof window !== 'undefined' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  const onReduceChange = (e: MediaQueryListEvent) => {
+    reduce = e.matches;
+  };
+  mq?.addEventListener('change', onReduceChange);
 
   function stepNeedle(now: number) {
     const dt = Math.min(0.05, (now - last) / 1000);
@@ -85,6 +92,7 @@
   });
   onDestroy(() => {
     if (raf) cancelAnimationFrame(raf);
+    mq?.removeEventListener('change', onReduceChange);
   });
 
   const op = $derived(dim ? 0.35 : 1);

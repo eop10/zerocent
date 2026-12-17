@@ -4,6 +4,11 @@
 //! Знаменатель считается через префиксные суммы энергий за O(N), поэтому
 //! горячий цикл — только числитель (4.5: один проход, без промежуточных Vec).
 
+use std::sync::Arc;
+
+use realfft::num_complex::Complex;
+use realfft::{ComplexToReal, RealFftPlanner, RealToComplex};
+
 /// Префиксные суммы квадратов: `out[k] = Σ_{j<k} x_j²`, длина `frame.len() + 1`.
 pub fn energy_prefix(frame: &[f32], out: &mut [f64]) {
     if out.len() <= frame.len() {
@@ -12,6 +17,85 @@ pub fn energy_prefix(frame: &[f32], out: &mut [f64]) {
     out[0] = 0.0;
     for (j, &x) in frame.iter().enumerate() {
         out[j + 1] = out[j] + f64::from(x) * f64::from(x);
+    }
+}
+
+/// Вычислитель NSDF через БПФ (O(N log N), `realfft`), без аллокаций в `compute`.
+pub struct FftNsdf {
+    fft_len: usize,
+    r2c: Arc<dyn RealToComplex<f32>>,
+    c2r: Arc<dyn ComplexToReal<f32>>,
+    time: Vec<f32>,
+    spec: Vec<Complex<f32>>,
+    scratch: Vec<Complex<f32>>,
+}
+
+impl FftNsdf {
+    pub fn new(max_analysis_len: usize) -> Self {
+        let fft_len = (2 * max_analysis_len.max(64)).next_power_of_two();
+        let mut planner = RealFftPlanner::<f32>::new();
+        let r2c = planner.plan_fft_forward(fft_len);
+        let c2r = planner.plan_fft_inverse(fft_len);
+        let scratch_len = r2c.get_scratch_len().max(c2r.get_scratch_len());
+        Self {
+            fft_len,
+            time: r2c.make_input_vec(),
+            spec: r2c.make_output_vec(),
+            scratch: vec![Complex::default(); scratch_len],
+            r2c,
+            c2r,
+        }
+    }
+
+    pub fn compute(
+        &mut self,
+        frame: &[f32],
+        prefix: &[f64],
+        tau_min: usize,
+        tau_max: usize,
+        out: &mut [f32],
+    ) {
+        let n = frame.len();
+        if n == 0
+            || 2 * n > self.fft_len
+            || prefix.len() <= n
+            || tau_max >= n
+            || tau_max >= out.len()
+            || tau_min > tau_max
+        {
+            return;
+        }
+        self.time[..n].copy_from_slice(frame);
+        self.time[n..].fill(0.0);
+        if self
+            .r2c
+            .process_with_scratch(&mut self.time, &mut self.spec, &mut self.scratch)
+            .is_err()
+        {
+            return;
+        }
+        for c in &mut self.spec {
+            *c = Complex::new(c.re * c.re + c.im * c.im, 0.0);
+        }
+        if self
+            .c2r
+            .process_with_scratch(&mut self.spec, &mut self.time, &mut self.scratch)
+            .is_err()
+        {
+            return;
+        }
+        let inv_scale = 1.0 / (self.fft_len as f64);
+        let total = prefix[n];
+        for tau in tau_min..=tau_max {
+            let m = n - tau;
+            let acf = f64::from(self.time[tau]) * inv_scale;
+            let den = prefix[m] + total - prefix[tau];
+            out[tau] = if den > 0.0 {
+                (2.0 * acf / den).clamp(-1.0, 1.0) as f32
+            } else {
+                0.0
+            };
+        }
     }
 }
 

@@ -37,6 +37,7 @@ const D = {
   },
   perm_settings: { ru: 'Открыть настройки', en: 'Open settings' },
   listen: { ru: 'Слушать', en: 'Listen' },
+  opening_mic: { ru: 'Открываю…', en: 'Opening…' },
   stop: { ru: 'Стоп', en: 'Stop' },
   aria_listen: { ru: 'Прослушивание микрофона', en: 'Microphone listening' },
   section_tuning: { ru: 'Строй', en: 'Tuning' },
@@ -126,6 +127,10 @@ const D = {
     ru: 'Не удалось сохранить настройки на диск',
     en: 'Could not save settings to disk',
   },
+  preset_save_error: {
+    ru: 'Не удалось сохранить пользовательские строи на диск',
+    en: 'Could not save custom tunings to disk',
+  },
   capo: { ru: 'Каподастр', en: 'Capo' },
   capo_off: { ru: 'Без капо', en: 'Off' },
   temperament: { ru: 'Темперация', en: 'Temperament' },
@@ -150,6 +155,21 @@ const D = {
   tab_tuner: { ru: 'Тюнер', en: 'Tuner' },
   tab_display: { ru: 'Вид', en: 'Display' },
   tab_about: { ru: 'О программе', en: 'About' },
+  hold: { ru: 'Удержание', en: 'Hold' },
+  copy_json: { ru: 'Копировать JSON', en: 'Copy JSON' },
+  copied: { ru: 'Скопировано', en: 'Copied' },
+  copy_diagnostics: { ru: 'Копировать диагностику', en: 'Copy diagnostics' },
+  diagnostics_copied: { ru: 'Диагностика скопирована', en: 'Diagnostics copied' },
+  refresh_devices: { ru: 'Обновить список входов', en: 'Refresh inputs' },
+  mic_silent_hint: {
+    ru: 'Сигнал с микрофона не поступает — проверьте права доступа и выбранный вход',
+    en: 'No audio signal received — check mic permission and input device',
+  },
+  onboarding_hint: {
+    ru: 'Нажмите «Слушать» или Space. 1–8 выбирают струну, ↑/↓ меняют A4.',
+    en: 'Press Listen or Space. Keys 1–8 pick a string, ↑/↓ adjust A4.',
+  },
+  onboarding_dismiss: { ru: 'Понятно', en: 'Got it' },
 } as const;
 
 export type TKey = keyof typeof D;

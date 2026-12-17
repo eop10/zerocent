@@ -58,10 +58,10 @@ Rust выигрывает по размеру, задержке и контро�
 | Мост Rust ↔ UI | Tauri commands (запросы) и `tauri::ipc::Channel<TunerState>` (поток состояний 30–60 Гц) |
 | Захват звука | `cpal` на macOS (CoreAudio), Windows (WASAPI) и Linux (ALSA); `oboe` на Android (AAudio/OpenSL ES) |
 | Буфер | crate `rtrb` — lock-free SPSC ring buffer, безопасный для real-time потока |
-| DSP | чистый Rust, `f32`, без сторонних библиотек; `realfft` — только если понадобится FFT-автокорреляция |
-| Хранение | `serde` + `serde_json`, атомарная запись через `std::fs::rename` |
-| Логи | `tracing` + `tracing-subscriber` (файл в конфиг-каталоге, без сети) |
-| Ошибки | `thiserror` в библиотеках, `anyhow` на границе приложения |
+| DSP | чистый Rust, `f32`, FFT-NSDF через `realfft` O(N log N) без аллокаций в горячем цикле |
+| Хранение | `serde` + `serde_json`, атомарная запись через временный файл + `rename` |
+| Логи | `tracing` в крейтах + `tauri-plugin-log` с ротацией файлов (до 3 × 512 КБ) в `src-tauri` |
+| Ошибки | `thiserror` в библиотеках и на границе аудио |
 | Тесты | `cargo test`, `hound` для WAV-фикстур, `criterion` для бенчмарков, `proptest` для граничных случаев |
 | Сборка | Cargo workspace; desktop — `tauri build`; Android — `tauri android build` (Gradle + NDK) |
 
@@ -106,9 +106,9 @@ zerocent/
 │   └── gen/android/            # создаётся `tauri android init`
 ├── ui/                         # Svelte + TS
 │   └── src/
-│       ├── lib/                TunerScreen.svelte, CentsGauge.svelte, InstrumentSheet.svelte
-│       ├── stores/             tuner.ts, settings.ts
-│       └── ipc/                channel.ts, commands.ts
+│       ├── lib/                TunerScreen.svelte, CentsGauge.svelte, StrobeGauge.svelte, bindings.ts
+│       ├── stores/             tuner.ts, settings.ts, catalog.ts, customs.ts
+│       └── ipc/                commands.ts
 ├── brand/                      # логотип, иконки, шапка README
 └── tools/gen_fixtures.py
 ```
@@ -139,20 +139,19 @@ zerocent/
 | `TunerEngine` | Оркестрация кадра, состояние `TunerState`, «в строе» | Не знает про UI и IPC |
 | `SettingsStore` | `settings.json` и `presets.json`, валидация, миграции | Не хранит аудио |
 | `InstrumentRegistry` | Список инструментов и строёв, выбор окна по нижней ноте, правило унисонов | Не знает про UI и звук |
-| `bridge` (Tauri) | Команды `get_state`, `set_reference`, `start_listening`; поток `TunerState` в WebView | Не считает центы |
+| `bridge` (Tauri) | Команды `apply_config`, `get_catalog`, `start_listening`, `get_diagnostics`; поток `TunerState` в WebView | Не считает центы |
 | Svelte UI | Отрисовка, ввод, доступность | Не содержит бизнес-логики |
 
 ## 3.6. Поток данных и многопоточность
 
 ```text
-CoreAudio / AAudio (real-time колбэк, без аллокаций и блокировок)
-  └─ rtrb::Producer<f32>  (SPSC, capacity ≈ 1 с)
+CoreAudio / AAudio / WASAPI / ALSA (real-time колбэк, без аллокаций и блокировок)
+  └─ rtrb::Producer<f32>  (SPSC, capacity ≈ 2 с)
        └─ std::thread «analyzer» (обычный приоритет)
-            ├─ PitchDetector::detect(&window)        ~1–3 мс
-            ├─ SmoothingFilter::push(cents)           < 0,1 мс
-            └─ watch::Sender<TunerState>  (tokio::sync::watch)
-                 └─ Tauri: Channel<TunerState>  (троттлинг 60 Гц)
-                      └─ Svelte store → requestAnimationFrame
+            ├─ PitchDetector::process_frame        ~0,03–0,15 мс (FFT-NSDF)
+            ├─ SmoothingFilter::push               < 0,1 мс
+            └─ StateSink → tauri::ipc::Channel<TunerState>  (троттлинг ~60 Гц)
+                 └─ Svelte store → UI / requestAnimationFrame
 ```
 
 Правила, которые обязательны при реализации:
@@ -182,9 +181,8 @@ CoreAudio / AAudio (real-time колбэк, без аллокаций и бло�
 | Задержка «звук → экран» | ≤ 120 мс | генератор щелчков + видеозапись 240 к/с |
 | Размер release-бинарника | ≤ 9 МБ (strip + LTO) | `cargo bloat`, CI |
 
-NSDF «в лоб» — около 2,4 млн умножений-сложений на кадр (4.5). На Rust это 1,5–3 мс без ручного
-SIMD за счёт автовекторизации; узкое место, если оно появится, — не язык, а сам алгоритм
-(переход на FFT-автокорреляцию). Менять алгоритм «на глаз» без замеров запрещено.
+NSDF на `realfft` работает за $O(N \log N)$ (~0,03–0,15 мс в release на настольных CPU) без аллокаций в горячем цикле.
+При 60 кадров/с это оставляет огромный запас даже на бюджетных мобильных процессорах.
 
 ## 3.8. Границы и точки расширения
 

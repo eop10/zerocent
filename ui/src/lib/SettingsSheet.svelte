@@ -13,18 +13,24 @@
   } from '../stores/settings';
   import { listening, startListening, stopListening } from '../stores/tuner';
   import { closeOverlay } from '../stores/overlay';
-  import { getInputDevices } from '../ipc/commands';
+  import { getDiagnostics, getInputDevices } from '../ipc/commands';
   import { get } from 'svelte/store';
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy, onMount, tick } from 'svelte';
   import { getVersion } from '@tauri-apps/api/app';
 
   const s = $derived($settings);
   const lang = $derived(s.language);
 
-  let tab = $state<'tuner' | 'display' | 'about'>('tuner');
+  const TABS = ['tuner', 'display', 'about'] as const;
+  type TabId = (typeof TABS)[number];
+
+  let tab = $state<TabId>('tuner');
   let platform = $state<string>('desktop');
   let devices = $state<string[]>([]);
+  let refreshingDevices = $state(false);
   let appVersion = $state<string>('—');
+  let diagCopied = $state(false);
+  let diagTimer: ReturnType<typeof setTimeout> | null = null;
   let confirmReset = $state(false);
   let resetSeconds = $state(3);
   let resetInterval: ReturnType<typeof setInterval> | null = null;
@@ -59,7 +65,50 @@
     resetSettings();
   }
 
-  onDestroy(clearResetTimer);
+  async function refreshDevices() {
+    refreshingDevices = true;
+    try {
+      devices = await getInputDevices();
+    } catch {
+      // Игнорируем в браузере без бэкенда.
+    } finally {
+      refreshingDevices = false;
+    }
+  }
+
+  async function copyDiagnostics() {
+    try {
+      const diag = await getDiagnostics();
+      await navigator.clipboard?.writeText(JSON.stringify(diag, null, 2));
+      diagCopied = true;
+      if (diagTimer !== null) clearTimeout(diagTimer);
+      diagTimer = setTimeout(() => {
+        diagCopied = false;
+        diagTimer = null;
+      }, 3000);
+    } catch {
+      // Буфер обмена может быть недоступен в некоторых средах.
+    }
+  }
+
+  async function onTabKeyDown(e: KeyboardEvent) {
+    const idx = TABS.indexOf(tab);
+    let nextIdx = -1;
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % TABS.length;
+    else if (e.key === 'ArrowLeft') nextIdx = (idx + TABS.length - 1) % TABS.length;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = TABS.length - 1;
+    if (nextIdx === -1) return;
+    e.preventDefault();
+    tab = TABS[nextIdx];
+    await tick();
+    document.getElementById(`tab-${tab}`)?.focus();
+  }
+
+  onDestroy(() => {
+    clearResetTimer();
+    if (diagTimer !== null) clearTimeout(diagTimer);
+  });
 
   onMount(() => {
     void getVersion()
@@ -70,9 +119,7 @@
     void getPlatform().then((p) => {
       platform = p;
     });
-    void getInputDevices().then((devs) => {
-      devices = devs;
-    });
+    void refreshDevices();
   });
 
   function set<K extends keyof typeof s>(key: K, value: (typeof s)[K]) {
@@ -94,28 +141,44 @@
 </script>
 
 <Sheet title={t(lang, 'settings')} {lang} onClose={closeOverlay}>
+  {#if $settingsSaveError}
+    <p class="err" role="status" style="margin-bottom: 8px;">{t(lang, 'settings_save_error')}</p>
+  {/if}
   <div class="tabs seg" role="tablist" aria-label={t(lang, 'settings')}>
     <button
+      id="tab-tuner"
       role="tab"
+      aria-controls="panel-tuner"
       aria-selected={tab === 'tuner'}
+      tabindex={tab === 'tuner' ? 0 : -1}
       class:on={tab === 'tuner'}
       onclick={() => (tab = 'tuner')}
+      onkeydown={onTabKeyDown}
     >{t(lang, 'tab_tuner')}</button>
     <button
+      id="tab-display"
       role="tab"
+      aria-controls="panel-display"
       aria-selected={tab === 'display'}
+      tabindex={tab === 'display' ? 0 : -1}
       class:on={tab === 'display'}
       onclick={() => (tab = 'display')}
+      onkeydown={onTabKeyDown}
     >{t(lang, 'tab_display')}</button>
     <button
+      id="tab-about"
       role="tab"
+      aria-controls="panel-about"
       aria-selected={tab === 'about'}
+      tabindex={tab === 'about' ? 0 : -1}
       class:on={tab === 'about'}
       onclick={() => (tab = 'about')}
+      onkeydown={onTabKeyDown}
     >{t(lang, 'tab_about')}</button>
   </div>
 
   {#if tab === 'tuner'}
+    <div id="panel-tuner" role="tabpanel" aria-labelledby="tab-tuner">
     <div class="row">
       <span class="lbl">{t(lang, 'capo')}</span>
       <span class="seg">
@@ -158,20 +221,28 @@
     {#if platform !== 'android'}
       <div class="row">
         <span class="lbl">{t(lang, 'input_device')}</span>
-        <select
-          class="device-select"
-          aria-label={t(lang, 'input_device')}
-          value={s.inputDevice ?? ''}
-          onchange={onDeviceChange}
-        >
-          <option value="">{t(lang, 'input_default')}</option>
-          {#each devices as dev}
-            <option value={dev}>{dev}</option>
-          {/each}
-          {#if s.inputDevice && !devices.includes(s.inputDevice)}
-            <option value={s.inputDevice}>{s.inputDevice} {t(lang, 'device_not_found')}</option>
-          {/if}
-        </select>
+        <span class="device-row">
+          <select
+            class="device-select"
+            aria-label={t(lang, 'input_device')}
+            value={s.inputDevice ?? ''}
+            onchange={onDeviceChange}
+          >
+            <option value="">{t(lang, 'input_default')}</option>
+            {#each devices as dev}
+              <option value={dev}>{dev}</option>
+            {/each}
+            {#if s.inputDevice && !devices.includes(s.inputDevice)}
+              <option value={s.inputDevice}>{s.inputDevice} {t(lang, 'device_not_found')}</option>
+            {/if}
+          </select>
+          <button
+            class="icon-btn"
+            aria-label={t(lang, 'refresh_devices')}
+            disabled={refreshingDevices}
+            onclick={() => void refreshDevices()}
+          >↻</button>
+        </span>
       </div>
     {/if}
     <div class="row">
@@ -198,6 +269,18 @@
         {/each}
       </span>
     </div>
+    {#if s.instrumentId === 'chromatic'}
+      <div class="row">
+        <span class="lbl">{t(lang, 'low_range')}</span>
+        <button
+          class="switch"
+          role="switch"
+          aria-checked={s.lowRange}
+          aria-label={t(lang, 'low_range')}
+          onclick={() => set('lowRange', !s.lowRange)}
+        ></button>
+      </div>
+    {/if}
     {#if platform === 'android'}
       <div class="row">
         <span class="lbl">{t(lang, 'haptics')}</span>
@@ -208,7 +291,9 @@
       <span class="lbl">{t(lang, 'sound')}</span>
       <button class="switch" role="switch" aria-checked={s.sound} aria-label={t(lang, 'sound')} onclick={() => set('sound', !s.sound)}></button>
     </div>
+    </div>
   {:else if tab === 'display'}
+    <div id="panel-display" role="tabpanel" aria-labelledby="tab-display">
     <div class="row">
       <span class="lbl">{t(lang, 'notation')}</span>
       <span class="seg">
@@ -239,21 +324,24 @@
       <span class="lbl">{t(lang, 'strobe')}</span>
       <button class="switch" role="switch" aria-checked={s.strobe} aria-label={t(lang, 'strobe')} onclick={() => set('strobe', !s.strobe)}></button>
     </div>
+    </div>
   {:else}
+    <div id="panel-about" role="tabpanel" aria-labelledby="tab-about">
     <p class="about">
       ZeroCent · {t(lang, 'version')} {appVersion} · {t(lang, 'unsigned')}<br />
       {t(lang, 'licenses')} · {t(lang, 'privacy')}
     </p>
-    {#if $settingsSaveError}
-      <p class="err" role="status">{t(lang, 'settings_save_error')}</p>
-    {/if}
-    <div class="actions" style="justify-content:flex-start; gap: 8px;">
+    <div class="actions" style="justify-content:flex-start; flex-wrap:wrap; gap: 8px;">
+      <button class="btn ghost" onclick={() => void copyDiagnostics()}>
+        {diagCopied ? t(lang, 'diagnostics_copied') : t(lang, 'copy_diagnostics')}
+      </button>
       <button class="btn danger" onclick={onResetClick}>
         {confirmReset ? `${t(lang, 'reset_confirm')} (${resetSeconds})` : t(lang, 'reset')}
       </button>
       {#if confirmReset}
         <button class="btn ghost" onclick={cancelReset}>{t(lang, 'cancel')}</button>
       {/if}
+    </div>
     </div>
   {/if}
 </Sheet>
@@ -264,6 +352,11 @@
     grid-template-columns: repeat(3, 1fr);
     width: 100%;
     margin-bottom: 10px;
+  }
+  .device-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
   }
   .device-select {
     background: var(--panel2);

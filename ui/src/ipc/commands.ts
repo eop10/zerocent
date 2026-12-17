@@ -2,15 +2,22 @@
 //! serde-вывода ядра; аудио-логики в JS нет.
 
 import { Channel, invoke } from '@tauri-apps/api/core';
-import type { Catalog, Sensitivity, Settings, Temperament, TunerState, Tuning } from '../lib/types';
+import type {
+  Catalog,
+  ConfigDto,
+  DiagnosticsSummary,
+  EffectiveConfig,
+  PresetDto,
+  Sensitivity,
+  Settings,
+  StringTarget,
+  Temperament,
+  TunerState,
+  Tuning,
+  TuningSpec,
+} from '../lib/types';
 
-/** Пользовательский строй для IPC (§5.6): имя — плоская строка. */
-export interface PresetDto {
-  id: string;
-  instrumentId: string;
-  name: string;
-  strings: number[];
-}
+export type { PresetDto };
 
 export async function getCatalog(): Promise<Catalog> {
   return await invoke<Catalog>('get_catalog');
@@ -67,6 +74,36 @@ export async function setTemperament(temperament: Temperament): Promise<void> {
   await invoke('set_temperament', { temperament });
 }
 
+/** Атомарное применение полной конфигурации движка (P1-1). */
+export async function applyConfig(config: ConfigDto): Promise<EffectiveConfig> {
+  return await invoke<EffectiveConfig>('apply_config', { config });
+}
+
+/** Целевые частоты струн из Rust `tuner-core` (P1-2). */
+export async function getStringTargets(
+  tuning: TuningSpec,
+  a4: number,
+  capo: number,
+  temperament: Temperament,
+): Promise<StringTarget[]> {
+  return await invoke<StringTarget[]>('get_string_targets', {
+    tuning,
+    a4,
+    capo,
+    temperament,
+  });
+}
+
+/** Частота MIDI-ноты от заданной A4 из Rust `tuner-core` (P1-2). */
+export async function getNoteHz(midi: number, a4: number): Promise<number> {
+  return await invoke<number>('get_note_hz', { midi, a4 });
+}
+
+/** Диагностическая сводка без персональных данных (P1-9). */
+export async function getDiagnostics(): Promise<DiagnosticsSummary> {
+  return await invoke<DiagnosticsSummary>('get_diagnostics');
+}
+
 /** Настройки, переживающие перезапуск (5.2–5.3). */
 export async function getSettings(): Promise<Settings> {
   return await invoke<Settings>('get_settings');
@@ -81,17 +118,17 @@ export async function getPresets(): Promise<PresetDto[]> {
   return await invoke<PresetDto[]>('get_presets');
 }
 
-export async function savePreset(preset: PresetDto): Promise<void> {
-  await invoke('save_preset', { preset });
+export async function savePreset(preset: PresetDto): Promise<PresetDto[]> {
+  return await invoke<PresetDto[]>('save_preset', { preset });
 }
 
-export async function deletePreset(id: string): Promise<void> {
-  await invoke('delete_preset', { id });
+export async function deletePreset(id: string): Promise<PresetDto[]> {
+  return await invoke<PresetDto[]>('delete_preset', { id });
 }
 
 /** Сохранить JSON строёв в папку «Загрузки» (через Rust); возвращает путь к файлу. */
-export async function exportPresetsFile(json: string): Promise<string> {
-  return await invoke<string>('export_presets_file', { json });
+export async function exportPresetsFile(json: string, filename?: string): Promise<string> {
+  return await invoke<string>('export_presets_file', { json, filename: filename ?? null });
 }
 
 /** Список доступных аудиовходов (desktop-only; на Android — пустой список). */

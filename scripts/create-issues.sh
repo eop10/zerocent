@@ -1,12 +1,18 @@
 #!/usr/bin/env bash
+# ARCHIVED (historical bootstrap script for the initial 0.1.0 MVP milestones).
+# Pass --force if you intentionally want to re-run it against GitHub issues.
 # Создаёт milestone, метки и issues по файлам .github/issues/*.md.
 # Требуется GitHub CLI с авторизацией: brew install gh && gh auth login
 #
-#   ./scripts/create-issues.sh
+#   ./scripts/create-issues.sh --force
 #
 # Повторный запуск безопасен: задачи с тем же заголовком пропускаются.
 
 set -euo pipefail
+if [ "${1:-}" != "--force" ]; then
+    echo "Archived MVP bootstrap script; pass --force to execute." >&2
+    exit 1
+fi
 cd "$(dirname "$0")/.."
 
 REPO="${REPO:-eop10/zerocent}"

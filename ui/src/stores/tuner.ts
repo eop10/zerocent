@@ -31,19 +31,15 @@ const SILENT: TunerState = {
 
 export const tuner = writable<TunerState>({ ...SILENT });
 export const listening = writable(false);
+export const starting = writable(false);
 /** Ручной выбор струны (индексы чипов или пусто = авто); для мгновенной подсветки в тишине. */
 export const manualStrings = writable<number[]>([]);
 
 let prevKind: TunerKind = 'silent';
 let lastVibrateAt = 0;
 let platformCache: Platform | null = null;
-let starting = false;
 let sessionSeq = 0;
 let audioCtx: AudioContext | null = null;
-
-export function isStartingListening(): boolean {
-  return starting;
-}
 
 /** Мягкий сигнал «в строе» через Web Audio API (без щелчков, офлайн). */
 function playInTuneSound(): void {
@@ -127,8 +123,8 @@ function refinePermissionError(): void {
 }
 
 export async function startListening(): Promise<void> {
-  if (starting) return;
-  starting = true;
+  if (get(starting)) return;
+  starting.set(true);
   const mySession = ++sessionSeq;
   try {
     try {
@@ -220,14 +216,15 @@ export async function startListening(): Promise<void> {
       void keepScreenOn(false);
     }
   } finally {
-    if (mySession === sessionSeq || starting) {
-      starting = false;
+    if (mySession === sessionSeq) {
+      starting.set(false);
     }
   }
 }
 
 export async function stopListening(): Promise<void> {
   sessionSeq += 1;
+  starting.set(false);
   prevKind = 'silent';
   lastVibrateAt = 0;
   try {

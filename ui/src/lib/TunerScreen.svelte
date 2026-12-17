@@ -8,13 +8,27 @@
   import StabilitySparkline from './StabilitySparkline.svelte';
   import LevelMeter from './LevelMeter.svelte';
   import StringChips from './StringChips.svelte';
-  import { fmtCents, fmtHz } from '../lib/format';
+  import { fmtCents, fmtHz, resolveMicSettingsTarget } from '../lib/format';
   import { t } from '../lib/i18n';
   import { noteLetter, noteOctave } from '../lib/notes';
-  import { playTone, playingTone, targetHzForNote, temperamentOffsetCents } from '../lib/tone';
-  import { instrumentName, tuningName } from '../lib/types';
-  import { currentInstrument, currentTuning, setReference, settings, showStrings } from '../stores/settings';
-  import { listening, manualStrings, selectString, startListening, toggleListening, tuner } from '../stores/tuner';
+  import {
+    fetchNoteHz,
+    fetchStringTargets,
+    playTone,
+    playingTone,
+    targetHzForNote,
+    temperamentOffsetCents,
+  } from '../lib/tone';
+  import { instrumentName, tuningName, type StringTarget } from '../lib/types';
+  import {
+    currentInstrument,
+    currentTuning,
+    setReference,
+    settings,
+    showStrings,
+    updateSetting,
+  } from '../stores/settings';
+  import { listening, manualStrings, selectString, startListening, starting, toggleListening, tuner } from '../stores/tuner';
   import { getPlatform } from '../stores/settings';
   import { openAppSettings } from '../ipc/commands';
   import { overlay, openOverlay } from '../stores/overlay';
@@ -53,9 +67,27 @@
     }
   });
 
+  let stringTargets = $state<StringTarget[]>([]);
+  $effect(() => {
+    const curTun = tun;
+    if (!curTun) {
+      stringTargets = [];
+      return;
+    }
+    let cancelled = false;
+    void fetchStringTargets(curTun, s.referenceHz, s.capo, s.temperament).then((res) => {
+      if (!cancelled) stringTargets = res;
+    });
+    return () => {
+      cancelled = true;
+    };
+  });
+
   const toneHz = $derived.by(() => {
     if ($manualStrings.length > 0 && tun !== null) {
       const idx = $manualStrings[$manualStrings.length - 1];
+      const coreTarget = stringTargets[idx]?.hz;
+      if (coreTarget !== undefined) return coreTarget;
       const midi = tun.strings[idx];
       if (midi !== undefined) {
         const off = temperamentOffsetCents(s.temperament, tun.strings, idx);
@@ -69,13 +101,29 @@
   let intonationOpen = $state(false);
   let openMidi = $state<number | null>(null);
   let openTargetHz = $state<number | null>(null);
+  let open12Hz = $state<number | null>(null);
   let openCents = $state<number | null>(null);
   let fret12Cents = $state<number | null>(null);
   let fret12Locked = $state(false);
 
+  $effect(() => {
+    if (openMidi === null || openTargetHz !== null) {
+      open12Hz = null;
+      return;
+    }
+    let cancelled = false;
+    void fetchNoteHz(openMidi + 12, s.referenceHz).then((hz) => {
+      if (!cancelled) open12Hz = hz;
+    });
+    return () => {
+      cancelled = true;
+    };
+  });
+
   function resetIntonation() {
     openMidi = null;
     openTargetHz = null;
+    open12Hz = null;
     openCents = null;
     fret12Cents = null;
     fret12Locked = false;
@@ -115,7 +163,7 @@
         const expected12Hz =
           curOpenTargetHz !== null
             ? curOpenTargetHz * 2
-            : targetHzForNote(curOpenMidi + 12, s.referenceHz, 0);
+            : (untrack(() => open12Hz) ?? targetHzForNote(curOpenMidi + 12, s.referenceHz, 0));
         const centsFrom12 = 1200 * Math.log2(st.f0 / expected12Hz);
         if (Math.abs(centsFrom12) <= 60) {
           fret12Cents = Math.round(centsFrom12 * 10) / 10;
@@ -147,16 +195,18 @@
       : st.kind === 'silent'
         ? 'listening'
         : st.kind === 'uncertain'
-        ? 'play_one'
-        : st.kind === 'intune'
-          ? 'in_tune'
-          : st.cents === null
-            ? 'listening'
-            : st.cents < 0
-              ? 'below'
-              : st.cents > 0
-                ? 'above'
-                : 'even',
+          ? st.noteMidi !== null
+            ? 'hold'
+            : 'play_one'
+          : st.kind === 'intune'
+            ? 'in_tune'
+            : st.cents === null
+              ? 'listening'
+              : st.cents < 0
+                ? 'below'
+                : st.cents > 0
+                  ? 'above'
+                  : 'even',
   );
 
   /** 6.7: Space — глобальный старт/стоп (rev 6.3); `1..8` — ручная струна (повтор — авто);
@@ -198,18 +248,52 @@
     }
   }
 
-  onMount(() => window.addEventListener('keydown', onKeyDown));
-  onDestroy(() => window.removeEventListener('keydown', onKeyDown));
+  let canOpenMicSettings = $state(false);
+  let platformName = $state<'android' | 'desktop'>('desktop');
+  let micSilentHint = $state(false);
+  let silentTimer: ReturnType<typeof setTimeout> | null = null;
 
-  /** Настройки доступа к микрофону: macOS — Privacy_Microphone, Android — экран приложения (7.2). */
+  onMount(() => {
+    window.addEventListener('keydown', onKeyDown);
+    void getPlatform()
+      .then((p) => {
+        platformName = p;
+        canOpenMicSettings = resolveMicSettingsTarget(p, navigator.userAgent) !== null;
+      })
+      .catch(() => {});
+  });
+  onDestroy(() => {
+    window.removeEventListener('keydown', onKeyDown);
+    if (silentTimer !== null) clearTimeout(silentTimer);
+  });
+
+  $effect(() => {
+    if ($listening && platformName !== 'android' && st.kind === 'silent' && st.db <= -175) {
+      if (silentTimer === null && !untrack(() => micSilentHint)) {
+        silentTimer = setTimeout(() => {
+          silentTimer = null;
+          micSilentHint = true;
+        }, 6000);
+      }
+    } else {
+      if (silentTimer !== null) {
+        clearTimeout(silentTimer);
+        silentTimer = null;
+      }
+      if (untrack(() => micSilentHint)) {
+        micSilentHint = false;
+      }
+    }
+  });
+
+  /** Настройки доступа к микрофону: macOS — Privacy_Microphone, Windows — Privacy, Android — настройки приложения (7.2). */
   function openMicSettings(): void {
     void getPlatform().then((p) => {
-      if (p === 'android') {
+      const target = resolveMicSettingsTarget(p, navigator.userAgent);
+      if (target === 'android') {
         void openAppSettings();
-      } else if (/Windows/i.test(navigator.userAgent)) {
-        void openUrl('ms-settings:privacy-microphone');
-      } else if (/Mac/i.test(navigator.userAgent)) {
-        void openUrl('x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone');
+      } else if (target !== null) {
+        void openUrl(target);
       }
     });
   }
@@ -309,7 +393,7 @@
       <h2>{st.kind === 'error' ? t(lang, 'error_title') : t(lang, 'perm_title')}</h2>
       <p>{st.kind === 'error' ? t(lang, 'error_text') : t(lang, 'perm_text')}</p>
       <button class="btn primary" onclick={() => void startListening()}>{t(lang, 'retry')}</button>
-      {#if st.kind === 'nopermission'}
+      {#if st.kind === 'nopermission' && canOpenMicSettings}
         <button class="btn" onclick={openMicSettings}>{t(lang, 'perm_settings')}</button>
       {/if}
     </div>
@@ -398,7 +482,7 @@
                 const expected12Hz =
                   openTargetHz !== null
                     ? openTargetHz * 2
-                    : targetHzForNote(openMidi + 12, s.referenceHz, 0);
+                    : (open12Hz ?? targetHzForNote(openMidi + 12, s.referenceHz, 0));
                 fret12Cents = Math.round(1200 * Math.log2(st.f0 / expected12Hz) * 10) / 10;
                 fret12Locked = true;
               }
@@ -409,15 +493,30 @@
       </div>
     {/if}
 
+    {#if micSilentHint}
+      <div class="hint-bar" role="status">
+        <span>{t(lang, 'mic_silent_hint')}</span>
+      </div>
+    {:else if !s.onboardingDone}
+      <div class="hint-bar" role="note">
+        <span>{t(lang, 'onboarding_hint')}</span>
+        <button class="listen" onclick={() => updateSetting('onboardingDone', true)}>
+          {t(lang, 'onboarding_dismiss')}
+        </button>
+      </div>
+    {/if}
+
     <div class="bottom">
       <div class="bottom-left">
         <button
           class="listen"
           class:on={$listening}
           aria-pressed={$listening}
+          aria-busy={$starting}
+          disabled={$starting}
           aria-label={t(lang, 'aria_listen')}
           onclick={() => void toggleListening()}
-        >{$listening ? t(lang, 'stop') : t(lang, 'listen')}</button>
+        >{$starting ? t(lang, 'opening_mic') : $listening ? t(lang, 'stop') : t(lang, 'listen')}</button>
         <button
           class="listen"
           class:on={isTonePlaying}
@@ -479,5 +578,19 @@
   .intonation-hint {
     font-weight: 500;
     color: var(--text);
+  }
+  .hint-bar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 6px 12px;
+    border-radius: 10px;
+    background: var(--panel2);
+    border: 1px solid var(--line);
+    font-size: 12px;
+    color: var(--muted);
+    text-align: center;
   }
 </style>

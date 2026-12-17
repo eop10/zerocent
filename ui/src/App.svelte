@@ -13,12 +13,12 @@
   import { t } from './lib/i18n';
   import { catalogError, loadCatalog } from './stores/catalog';
   import { closeOverlay, overlay, openOverlay } from './stores/overlay';
-  import { applySettingsToEngine, loadSettings, settings } from './stores/settings';
+  import { applySettingsToEngine, flushSettingsSave, loadSettings, settings } from './stores/settings';
   import { loadPresets } from './stores/customs';
   import {
-    isStartingListening,
     listening,
     startListening,
+    starting,
     stopListening,
     tuner,
   } from './stores/tuner';
@@ -88,11 +88,13 @@
     });
 
     // Жизненный цикл (7.1.4): onPause/hidden останавливает звук, onResume возобновляет.
-    // Учитываем и активный старт (isStartingListening), чтобы не запустить захват в фоне.
+    // Учитываем и активный старт ($starting), чтобы не запустить захват в фоне,
+    // и сбрасываем несохранённые настройки на диск при уходе в фон / закрытии.
     let resumeOnVisible = false;
     const onVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
-        resumeOnVisible = get(listening) || isStartingListening();
+        void flushSettingsSave();
+        resumeOnVisible = get(listening) || get(starting);
         if (resumeOnVisible) {
           void stopListening();
         }
@@ -110,14 +112,20 @@
         }
       }
     };
+    const onPageHide = () => {
+      void flushSettingsSave();
+    };
     document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pagehide', onPageHide);
 
     return () => {
       destroyed = true;
       unsubOverlay();
       window.removeEventListener('popstate', onPopState);
+      window.removeEventListener('pagehide', onPageHide);
       mq.removeEventListener('change', apply);
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      void flushSettingsSave();
       void stopListening();
     };
   });

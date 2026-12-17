@@ -47,6 +47,9 @@ pub fn run() {
             commands::set_low_range,
             commands::set_capo,
             commands::set_temperament,
+            commands::apply_config,
+            commands::get_string_targets,
+            commands::get_note_hz,
             commands::get_settings,
             commands::save_settings,
             commands::get_presets,
@@ -55,6 +58,7 @@ pub fn run() {
             commands::export_presets_file,
             commands::get_input_devices,
             commands::set_input_device,
+            commands::get_diagnostics,
             commands::platform,
             commands::has_mic_permission,
             commands::request_mic,
@@ -64,10 +68,11 @@ pub fn run() {
         ])
         .on_window_event(|window, event| {
             if matches!(event, tauri::WindowEvent::Destroyed) {
-                // Окно закрыто — захват останавливаем, даже если UI не успел
-                // вызвать stop_listening (3.6: окно живёт отдельно от аудио).
-                let state = window.app_handle().state::<bridge::AppState>();
-                state.stop();
+                // Окно закрыто — захват останавливаем в worker-потоке, не блокируя GUI (P1-7).
+                let handle = window.app_handle().clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    handle.state::<bridge::AppState>().stop();
+                });
             }
         })
         .setup(|app| {
@@ -95,13 +100,26 @@ pub fn run() {
             }
             #[cfg(not(desktop))]
             let _ = initial_lang;
+            let mut log_builder = tauri_plugin_log::Builder::default()
+                .clear_targets()
+                .level(if cfg!(debug_assertions) {
+                    log::LevelFilter::Info
+                } else {
+                    log::LevelFilter::Warn
+                })
+                .max_file_size(512_000)
+                .rotation_strategy(tauri_plugin_log::RotationStrategy::KeepSome(3))
+                .target(tauri_plugin_log::Target::new(
+                    tauri_plugin_log::TargetKind::LogDir {
+                        file_name: Some("zerocent".into()),
+                    },
+                ));
             if cfg!(debug_assertions) {
-                app.handle().plugin(
-                    tauri_plugin_log::Builder::default()
-                        .level(log::LevelFilter::Info)
-                        .build(),
-                )?;
+                log_builder = log_builder.target(tauri_plugin_log::Target::new(
+                    tauri_plugin_log::TargetKind::Stdout,
+                ));
             }
+            app.handle().plugin(log_builder.build())?;
             Ok(())
         })
         .run(tauri::generate_context!())

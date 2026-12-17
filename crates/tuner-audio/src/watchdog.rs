@@ -8,9 +8,9 @@
 //! Крейт не знает про Tauri и UI: состояния уходят через `StateSink`.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tuner_core::engine::{TunerEngine, TunerKind, TunerState};
 
@@ -47,11 +47,13 @@ pub type StateSink = Arc<dyn Fn(TunerState) + Send + Sync>;
 /// Фабрика источников: наблюдатель открывает новое устройство сам.
 pub type SourceFactory<S> = Arc<dyn Fn() -> S + Send + Sync>;
 
+static MONOTONIC_ORIGIN: OnceLock<Instant> = OnceLock::new();
+
 fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
+    MONOTONIC_ORIGIN
+        .get_or_init(Instant::now)
+        .elapsed()
+        .as_millis() as u64
 }
 
 /// Живой захват: источник + анализатор + наблюдатель в одном объекте.
@@ -83,6 +85,7 @@ struct Current<S> {
     stop_token: Arc<AtomicBool>,
     /// Обновляется анализатором на каждом кадре.
     last_frame_ms: Arc<AtomicU64>,
+    last_logged_overruns: u32,
 }
 
 impl<S: AudioSource + 'static> SupervisedCapture<S> {
@@ -168,6 +171,7 @@ impl<S: AudioSource + 'static> SupervisedCapture<S> {
             analyzer,
             stop_token,
             last_frame_ms,
+            last_logged_overruns: 0,
         });
         Ok(())
     }
@@ -210,14 +214,23 @@ impl<S: AudioSource + 'static> SupervisedCapture<S> {
                 continue;
             }
             let verdict = {
-                let current = self.current.lock().expect("current");
-                match current.as_ref() {
+                let mut current = self.current.lock().expect("current");
+                match current.as_mut() {
                     // Захват остановлен снаружи, но флаг ещё жив: поток не открыт.
                     None if self.listening.load(Ordering::Acquire) => {
                         Verdict::Reopen("поток не открыт")
                     }
                     None => return,
                     Some(cur) => {
+                        let cur_overruns = cur.source.overruns();
+                        if cur_overruns > cur.last_logged_overruns {
+                            tracing::warn!(
+                                delta = cur_overruns - cur.last_logged_overruns,
+                                total = cur_overruns,
+                                "переполнение ring buffer аудиозахвата"
+                            );
+                            cur.last_logged_overruns = cur_overruns;
+                        }
                         let last = cur.last_frame_ms.load(Ordering::Acquire);
                         if cur.source.failed() {
                             Verdict::Reopen("ошибка потока")

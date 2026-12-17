@@ -1,7 +1,7 @@
 # ZeroCent — технический проект
 
 Проект документации по мультиинструментальному тюнеру **ZeroCent** на **Rust + Tauri 2**
-для **Android и macOS**: требования, архитектура, DSP, айдентика, план работ и ADR.
+для **macOS, Windows, Linux и Android**: требования, архитектура, DSP, айдентика, план работ и ADR.
 
 Сборка — Sphinx + тема `alabaster`, исходники разделов в Markdown (`myst-parser`).
 

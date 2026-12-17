@@ -9,6 +9,8 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use tuner_core::dsp::{DetectorConfig, Estimate, PitchDetector, SmoothingFilter};
+use tuner_core::engine::{EngineConfig, TunerEngine, TunerKind, TunerState, HOP};
+use tuner_core::music::InstrumentRegistry;
 
 static ALLOCS: AtomicUsize = AtomicUsize::new(0);
 
@@ -71,7 +73,47 @@ fn hot_path_does_not_allocate() {
     assert_eq!(
         after,
         before,
-        "горячий путь аллоцировал {} раз",
+        "горячий путь детектора аллоцировал {} раз",
         after - before
+    );
+
+    // P1-5: TunerEngine::process_frame_into (гитара/унисон-балалайка) также без аллокаций.
+    let reg = InstrumentRegistry::new();
+    let guitar = reg.tuning("guitar", "standard_e").unwrap().clone();
+    let mut eng = TunerEngine::new(
+        EngineConfig {
+            tuning: Some(guitar),
+            ..EngineConfig::default()
+        },
+        FS,
+    );
+    let mut out = TunerState {
+        kind: TunerKind::Silent,
+        f0: None,
+        cents: None,
+        clarity: 0.0,
+        db: -180.0,
+        note_midi: None,
+        target_hz: None,
+        string_indices: Vec::with_capacity(8),
+    };
+    let src_e2 = sine(82.41, 4096);
+    for _ in 0..10 {
+        buf4.copy_from_slice(&src_e2);
+        eng.process_frame_into(&mut buf4, FS, HOP, &mut out);
+    }
+
+    let before_eng = ALLOCS.load(Ordering::Relaxed);
+    for _ in 0..100 {
+        buf4.copy_from_slice(&src_e2);
+        eng.process_frame_into(&mut buf4, FS, HOP, &mut out);
+        std::hint::black_box(&out);
+    }
+    let after_eng = ALLOCS.load(Ordering::Relaxed);
+    assert_eq!(
+        after_eng,
+        before_eng,
+        "горячий путь TunerEngine аллоцировал {} раз",
+        after_eng - before_eng
     );
 }

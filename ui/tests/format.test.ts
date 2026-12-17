@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { clampReference, fmtCents, fmtHz, fmtNumber, parseReference } from '../src/lib/format';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import {
+  clampReference,
+  fmtCents,
+  fmtHz,
+  fmtNumber,
+  parseReference,
+  resolveMicSettingsTarget,
+} from '../src/lib/format';
 
 describe('localized numbers', () => {
   it('uses comma in RU and dot in EN', () => {
@@ -32,5 +41,31 @@ describe('reference input', () => {
     expect(parseReference('')).toBeNull();
     expect(parseReference('-440')).toBeNull();
     expect(clampReference(440.04)).toBe(440);
+  });
+});
+
+describe('mic settings URL and capability allow-list (P0-1)', () => {
+  it('resolves mic settings targets by platform and hides on Linux', () => {
+    expect(resolveMicSettingsTarget('android', 'Linux')).toBe('android');
+    expect(resolveMicSettingsTarget('desktop', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)')).toBe(
+      'ms-settings:privacy-microphone',
+    );
+    expect(resolveMicSettingsTarget('desktop', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)')).toBe(
+      'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone',
+    );
+    expect(resolveMicSettingsTarget('desktop', 'Mozilla/5.0 (X11; Linux x86_64)')).toBeNull();
+  });
+
+  it('capabilities allow both macOS and Windows mic settings URLs', () => {
+    const capPath = resolve(process.cwd(), '../src-tauri/capabilities/default.json');
+    const cap = JSON.parse(readFileSync(capPath, 'utf8')) as {
+      permissions: Array<string | { identifier: string; allow?: Array<{ url: string }> }>;
+    };
+    const opener = cap.permissions.find(
+      (p) => typeof p === 'object' && p.identifier === 'opener:allow-open-url',
+    ) as { allow?: Array<{ url: string }> } | undefined;
+    const urls = (opener?.allow ?? []).map((a) => a.url);
+    expect(urls).toContain('x-apple.systempreferences:*');
+    expect(urls).toContain('ms-settings:*');
   });
 });

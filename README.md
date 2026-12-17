@@ -10,27 +10,27 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/eop10/zerocent/releases/tag/v0.3.6"><img src="https://img.shields.io/github/v/release/eop10/zerocent?style=flat-square&color=C8A253" alt="Release"></a>
+  <a href="https://github.com/eop10/zerocent/releases/tag/v1.0.0"><img src="https://img.shields.io/github/v/release/eop10/zerocent?style=flat-square&color=C8A253" alt="Release"></a>
   <a href="https://github.com/eop10/zerocent/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/eop10/zerocent/ci.yml?branch=main&style=flat-square" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square" alt="License"></a>
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Android%20%7C%20Windows%20%7C%20Linux-lightgrey?style=flat-square" alt="Platforms">
 </p>
 
 <p align="center">
-  <strong>Русский</strong> · <a href="README.en.md">English</a>
+  <strong>Русский</strong> · <a href="README.en.md">English</a> · <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-> **Статус:** выпущена версия **`0.3.6`** для **macOS**, **Windows**, **Linux** и **Android** (см. [GitHub Releases](https://github.com/eop10/zerocent/releases/tag/v0.3.6)).
+> **Статус:** выпущена версия **`1.0.0`** для **macOS**, **Windows**, **Linux** и **Android** (см. [GitHub Releases](https://github.com/eop10/zerocent/releases/tag/v1.0.0)).
 
-## Скачать v0.3.6
+## Скачать v1.0.0
 
 | Платформа | Формат | Примечание |
 | --- | --- | --- |
-| macOS (Apple Silicon / Intel) | `.dmg` (`aarch64`, `x86_64`) | [Скачать с GitHub Releases](https://github.com/eop10/zerocent/releases/tag/v0.3.6) |
-| Windows 10/11 x64 | NSIS `.exe` | [Скачать с GitHub Releases](https://github.com/eop10/zerocent/releases/tag/v0.3.6) |
-| Linux x86_64 | `.deb`, `.rpm`, `.AppImage`, `.pkg.tar.zst` | [Скачать с GitHub Releases](https://github.com/eop10/zerocent/releases/tag/v0.3.6) |
-| Android 8.0+ | `.apk` (arm64-v8a / armeabi-v7a) | [Скачать с GitHub Releases](https://github.com/eop10/zerocent/releases/tag/v0.3.6) |
-| Контрольные суммы | `SHA256SUMS.txt` | В разделе Assets релиза `v0.3.6` |
+| macOS (Apple Silicon / Intel) | `.dmg` (`aarch64`, `x86_64`) | [Скачать с GitHub Releases](https://github.com/eop10/zerocent/releases/tag/v1.0.0) |
+| Windows 10/11 x64 | NSIS `.exe` | [Скачать с GitHub Releases](https://github.com/eop10/zerocent/releases/tag/v1.0.0) |
+| Linux x86_64 | `.deb`, `.rpm`, `.AppImage`, `.pkg.tar.zst` | [Скачать с GitHub Releases](https://github.com/eop10/zerocent/releases/tag/v1.0.0) |
+| Android 8.0+ | `.apk` (arm64-v8a / armeabi-v7a) | [Скачать с GitHub Releases](https://github.com/eop10/zerocent/releases/tag/v1.0.0) |
+| Контрольные суммы | `SHA256SUMS.txt` | В разделе Assets релиза `v1.0.0` (`sha256sum -c SHA256SUMS.txt`) |
 
 ## Что это
 
