@@ -12,7 +12,7 @@ ts-rs = "12"
 
 [dev-dependencies]
 hound = "3.5"
-criterion = "0.5"
+criterion = "0.8"
 serde_json = "1"
 
 [[bench]]
